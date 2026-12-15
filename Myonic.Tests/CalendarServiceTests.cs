@@ -404,4 +404,59 @@ public class CalendarServiceTests : IAsyncLifetime
         var count = await conn.Table<ScheduledWorkout>().CountAsync();
         Assert.True(count > 0);
     }
+
+    [Fact]
+    public async Task G1_CompletedWorkout_PreservesAllSetsWithoutTruncation()
+    {
+        var conn = await _db.GetConnectionAsync();
+        var ex1 = new Exercise { Name = "Жим лёжа", Type = ExerciseType.Compound };
+        var ex2 = new Exercise { Name = "Разводка гантелей", Type = ExerciseType.Isolation };
+        await conn.InsertAsync(ex1);
+        await conn.InsertAsync(ex2);
+
+        var day = DateTime.Today.AddDays(-2);
+        var session = new WorkoutSession
+        {
+            Title = "Объёмная грудь",
+            StartedAt = day.AddHours(9).ToUniversalTime(),
+            FinishedAt = day.AddHours(10).AddMinutes(15).ToUniversalTime()
+        };
+        await conn.InsertAsync(session);
+
+        var we1 = new WorkoutExercise { WorkoutSessionId = session.Id, ExerciseId = ex1.Id, Order = 1 };
+        var we2 = new WorkoutExercise { WorkoutSessionId = session.Id, ExerciseId = ex2.Id, Order = 2 };
+        await conn.InsertAsync(we1);
+        await conn.InsertAsync(we2);
+
+        for (int s = 1; s <= 10; s++)
+        {
+            await conn.InsertAsync(new SetEntry
+            {
+                WorkoutExerciseId = we1.Id,
+                SetNumber = s,
+                Weight = 60 + s * 2.5,
+                Reps = 8,
+                CompletedAt = session.StartedAt.AddMinutes(s * 3)
+            });
+        }
+
+        for (int s = 1; s <= 4; s++)
+        {
+            await conn.InsertAsync(new SetEntry
+            {
+                WorkoutExerciseId = we2.Id,
+                SetNumber = s,
+                Weight = 16,
+                Reps = 12,
+                CompletedAt = session.StartedAt.AddMinutes(35 + s * 2)
+            });
+        }
+
+        var workouts = await _calendarService.GetWorkoutsForDateAsync(day);
+        var completed = Assert.Single(workouts);
+        Assert.Equal(CalendarWorkoutStatus.Completed, completed.Status);
+        Assert.Equal(2, completed.CompletedExercises.Count);
+        Assert.Equal(10, completed.CompletedExercises[0].SetsSummary.Count);
+        Assert.Equal(4, completed.CompletedExercises[1].SetsSummary.Count);
+    }
 }

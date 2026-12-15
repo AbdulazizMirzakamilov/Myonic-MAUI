@@ -239,6 +239,60 @@ public class MyonicDatabaseTests : IAsyncLifetime
         Assert.Contains("IX_Goal_TargetDate", indexes);
     }
 
+    [Fact]
+    public async Task ReopenDatabase_HealsMultipleProgramExerciseRowsWithIdZero()
+    {
+        var tempPath = Path.Combine(Path.GetTempPath(), $"myonic_heal_{Guid.NewGuid():N}.db");
+        try
+        {
+            // Simulate a legacy DB where ProgramExercise was created without PRIMARY KEY on Id,
+            // allowing multiple rows to exist with Id = 0.
+            var rawConn = new SQLite.SQLiteAsyncConnection(tempPath);
+            try
+            {
+                await rawConn.ExecuteAsync(
+                    "CREATE TABLE Exercise (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, MuscleGroup TEXT NOT NULL, Equipment TEXT NOT NULL DEFAULT '', IsCustom INTEGER NOT NULL DEFAULT 0, Note TEXT)");
+                await rawConn.ExecuteAsync(
+                    "CREATE TABLE TrainingProgram (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, Description TEXT NOT NULL DEFAULT '', IsActive INTEGER NOT NULL DEFAULT 0, CreatedAt TEXT NOT NULL)");
+                await rawConn.ExecuteAsync(
+                    "CREATE TABLE ProgramWorkout (Id INTEGER PRIMARY KEY AUTOINCREMENT, ProgramId INTEGER NOT NULL, Name TEXT NOT NULL, \"Order\" INTEGER NOT NULL)");
+                await rawConn.ExecuteAsync(
+                    "CREATE TABLE ProgramExercise (Id INTEGER NOT NULL, ProgramWorkoutId INTEGER NOT NULL, ExerciseId INTEGER NOT NULL, \"Order\" INTEGER NOT NULL, Sets INTEGER NOT NULL, Reps INTEGER NOT NULL, TargetWeight REAL, TargetRpe REAL)");
+                await rawConn.ExecuteAsync(
+                    "CREATE TABLE WorkoutSession (Id INTEGER PRIMARY KEY AUTOINCREMENT, ScheduledWorkoutId INTEGER, Title TEXT NOT NULL DEFAULT '', StartedAt TEXT NOT NULL DEFAULT '', FinishedAt TEXT, Comment TEXT)");
+
+                await rawConn.ExecuteAsync("INSERT INTO Exercise (Id, Name, MuscleGroup) VALUES (1, 'Squat', 'Legs')");
+                await rawConn.ExecuteAsync("INSERT INTO TrainingProgram (Id, Name, CreatedAt) VALUES (1, 'HealTest', '2026-01-01T00:00:00Z')");
+                await rawConn.ExecuteAsync("INSERT INTO ProgramWorkout (Id, ProgramId, Name, \"Order\") VALUES (1, 1, 'Day A', 1)");
+                await rawConn.ExecuteAsync(
+                    "INSERT INTO ProgramExercise (Id, ProgramWorkoutId, ExerciseId, \"Order\", Sets, Reps) VALUES (0, 1, 1, 1, 3, 10)");
+                await rawConn.ExecuteAsync(
+                    "INSERT INTO ProgramExercise (Id, ProgramWorkoutId, ExerciseId, \"Order\", Sets, Reps) VALUES (0, 1, 1, 2, 4, 8)");
+                await rawConn.ExecuteAsync(
+                    "INSERT INTO ProgramExercise (Id, ProgramWorkoutId, ExerciseId, \"Order\", Sets, Reps) VALUES (0, 1, 1, 3, 5, 5)");
+                var latestVersion = await _conn.ExecuteScalarAsync<int>("PRAGMA user_version");
+                await rawConn.ExecuteAsync($"PRAGMA user_version = {latestVersion}");
+            }
+            finally
+            {
+                await rawConn.CloseAsync();
+            }
+
+            await using var healDb = new MyonicDatabase(tempPath);
+            var reopenedConn = await healDb.GetConnectionAsync();
+            var items = await reopenedConn.Table<ProgramExercise>().Where(pe => pe.ProgramWorkoutId == 1).ToListAsync();
+
+            Assert.Equal(3, items.Count);
+            Assert.All(items, pe => Assert.True(pe.Id > 0));
+            Assert.Equal(3, items.Select(pe => pe.Id).Distinct().Count());
+            Assert.Equal("ok", await reopenedConn.ExecuteScalarAsync<string>("PRAGMA integrity_check"));
+        }
+        finally
+        {
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
+    }
+
     private async Task<(Exercise, WorkoutSession, WorkoutExercise, SetEntry)> SeedWorkoutAsync()
     {
         var exercise = new Exercise { Name = "Bench press", Type = ExerciseType.Compound };

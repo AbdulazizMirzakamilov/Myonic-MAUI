@@ -371,4 +371,217 @@ public class DataBackupServiceTests : IAsyncLifetime
         var fkCheck = await db.QueryAsync<FkViolation>("SELECT [table] as TableName, rowid as RowId, parent as ParentName FROM pragma_foreign_key_check;");
         Assert.True(fkCheck.Count == 0, $"FK violations: {string.Join(", ", fkCheck.Select(v => $"{v.TableName} row {v.RowId} -> {v.ParentName}"))}");
     }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"hello\":\"world\"}")]
+    [InlineData("{\"metadata\":{\"schemaVersion\":1,\"appName\":\"OtherApp\"},\"exercises\":[]}")]
+    [InlineData("{\"metadata\":{\"schemaVersion\":1,\"appName\":\"Myonic\"}}")]
+    public async Task ImportFromJsonAsync_UnrelatedOrEmptyStructureJson_PreservesExistingData(string badJson)
+    {
+        var db = await _database.GetConnectionAsync();
+        await db.InsertAsync(new Goal { Title = "Важная цель", StartValue = 10, TargetValue = 20 });
+
+        var result = await _service.ImportFromJsonAsync(badJson);
+
+        Assert.False(result.Success);
+        Assert.NotNull(result.ErrorMessage);
+        var goals = await db.Table<Goal>().ToListAsync();
+        Assert.Single(goals);
+        Assert.Equal("Важная цель", goals[0].Title);
+    }
+
+    [Fact]
+    public async Task ImportFromJsonAsync_ForeignKeyViolation_RollsBackAndPreservesExistingData()
+    {
+        var db = await _database.GetConnectionAsync();
+        await db.InsertAsync(new TrainingProgram { Name = "Моя программа" });
+        await db.InsertAsync(new Goal { Title = "Сохранить данные", StartValue = 50, TargetValue = 100 });
+
+        // Construct backup with a SetEntry referencing a non-existent WorkoutExerciseId (999999)
+        var invalidRoot = new BackupDataRoot
+        {
+            Metadata = new BackupMetadata { SchemaVersion = 1, AppName = "Myonic" },
+            Exercises = [new Exercise { Id = 1, Name = "Жим лёжа", Type = ExerciseType.Compound }],
+            SetEntries =
+            [
+                new SetEntry
+                {
+                    Id = 1,
+                    WorkoutExerciseId = 999999,
+                    SetNumber = 1,
+                    Weight = 100,
+                    Reps = 5,
+                    CompletedAt = DateTime.UtcNow
+                }
+            ]
+        };
+
+        var json = JsonSerializer.Serialize(invalidRoot);
+        var result = await _service.ImportFromJsonAsync(json);
+
+        Assert.False(result.Success);
+        var programs = await db.Table<TrainingProgram>().ToListAsync();
+        var goals = await db.Table<Goal>().ToListAsync();
+        Assert.Contains(programs, p => p.Name == "Моя программа");
+        Assert.Contains(goals, g => g.Title == "Сохранить данные");
+    }
+
+    [Fact]
+    public async Task ImportFromJsonAsync_DuplicateIds_PreservesExistingData()
+    {
+        var db = await _database.GetConnectionAsync();
+        await db.InsertAsync(new Goal { Title = "Не удалиться", StartValue = 1, TargetValue = 10 });
+
+        var duplicateRoot = new BackupDataRoot
+        {
+            Metadata = new BackupMetadata { SchemaVersion = 1, AppName = "Myonic" },
+            Exercises =
+            [
+                new Exercise { Id = 1, Name = "Упр 1", Type = ExerciseType.Compound },
+                new Exercise { Id = 1, Name = "Упр 2", Type = ExerciseType.Isolation }
+            ]
+        };
+
+        var json = JsonSerializer.Serialize(duplicateRoot);
+        var result = await _service.ImportFromJsonAsync(json);
+
+        Assert.False(result.Success);
+        var goals = await db.Table<Goal>().ToListAsync();
+        Assert.Contains(goals, g => g.Title == "Не удалиться");
+    }
+
+    [Fact]
+    public async Task ImportFromJsonStreamAsync_ValidAndCorruptedStreams_BehaveSafely()
+    {
+        var db = await _database.GetConnectionAsync();
+        await db.InsertAsync(new Goal { Title = "Потоковый тест", StartValue = 10, TargetValue = 30 });
+
+        // 1. Corrupt stream preserves existing data
+        using (var badStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{\"metadata\": { truncated")))
+        {
+            var failResult = await _service.ImportFromJsonStreamAsync(badStream);
+            Assert.False(failResult.Success);
+        }
+
+        var afterFail = await db.Table<Goal>().ToListAsync();
+        Assert.Contains(afterFail, g => g.Title == "Потоковый тест");
+
+        // 2. Empty stream fails safely
+        using (var emptyStream = new MemoryStream())
+        {
+            var emptyResult = await _service.ImportFromJsonStreamAsync(emptyStream);
+            Assert.False(emptyResult.Success);
+        }
+
+        // 3. Valid exported stream restores cleanly
+        var exportPath = Path.Combine(_backupsDir, "stream_export.json");
+        await _service.ExportToJsonAsync(exportPath);
+        await _service.ClearAllUserDataAsync(keepDefaultExercises: false);
+
+        await using (var goodStream = File.OpenRead(exportPath))
+        {
+            var okResult = await _service.ImportFromJsonStreamAsync(goodStream);
+            Assert.True(okResult.Success, okResult.ErrorMessage);
+        }
+
+        var restored = await db.Table<Goal>().ToListAsync();
+        Assert.Contains(restored, g => g.Title == "Потоковый тест");
+    }
+
+    [Fact]
+    public async Task ImportFromJsonAsync_LegacyV1BackupWithoutOptionalSections_ImportsAndNormalizes()
+    {
+        // Older v1 export before BodyMeasurements/Goals and PersonalRecord.Reps existed
+        const string legacyJson = """
+        {
+          "metadata": { "schemaVersion": 1, "appName": "Myonic" },
+          "exercises": [
+            { "id": 1, "name": "Жим лёжа", "type": 0, "isCustom": false, "isArchived": false }
+          ],
+          "personalRecords": [
+            { "id": 1, "exerciseId": 1, "type": 2, "weight": 120, "achievedAt": "2026-01-01T10:00:00Z" }
+          ]
+        }
+        """;
+
+        var result = await _service.ImportFromJsonAsync(legacyJson);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        var db = await _database.GetConnectionAsync();
+        var prs = await db.Table<PersonalRecord>().ToListAsync();
+        Assert.Single(prs);
+        Assert.Equal(1, prs[0].Reps);
+    }
+
+    [Fact]
+    public async Task RestoreSqliteBackupAsync_RejectsEmptyOrForeignSqliteDatabase_AndPreservesLiveData()
+    {
+        var db = await _database.GetConnectionAsync();
+        await db.InsertAsync(new TrainingProgram { Name = "Живая программа" });
+
+        // 1. Empty valid SQLite file (user_version = 0, no tables)
+        var emptySqlitePath = Path.Combine(_backupsDir, "empty.db3");
+        var emptyConn = new SQLite.SQLiteAsyncConnection(emptySqlitePath);
+        await emptyConn.ExecuteAsync("CREATE TABLE Dummy (Id INTEGER PRIMARY KEY)");
+        await emptyConn.CloseAsync();
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.RestoreSqliteBackupAsync(emptySqlitePath));
+
+        // 2. Foreign SQLite file with user_version = 1 and unrelated schema
+        var foreignSqlitePath = Path.Combine(_backupsDir, "foreign.db3");
+        var foreignConn = new SQLite.SQLiteAsyncConnection(foreignSqlitePath);
+        await foreignConn.ExecuteAsync("CREATE TABLE Users (Id INTEGER PRIMARY KEY, Email TEXT)");
+        await foreignConn.ExecuteAsync("PRAGMA user_version = 1");
+        await foreignConn.CloseAsync();
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.RestoreSqliteBackupAsync(foreignSqlitePath));
+
+        // 3. Future schema version
+        var futureSqlitePath = Path.Combine(_backupsDir, "future.db3");
+        File.Copy(_dbPath, futureSqlitePath, overwrite: true);
+        var futureConn = new SQLite.SQLiteAsyncConnection(futureSqlitePath);
+        await futureConn.ExecuteAsync("PRAGMA user_version = 999");
+        await futureConn.CloseAsync();
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.RestoreSqliteBackupAsync(futureSqlitePath));
+
+        // Verify live database is untouched
+        var liveConn = await _database.GetConnectionAsync();
+        var programs = await liveConn.Table<TrainingProgram>().ToListAsync();
+        Assert.Contains(programs, p => p.Name == "Живая программа");
+    }
+
+    [Fact]
+    public async Task RestoreSqliteBackupAsync_LegacyV5Backup_RestoresAndMigratesForward()
+    {
+        var db = await _database.GetConnectionAsync();
+        await db.InsertAsync(new TrainingProgram { Name = "До отката" });
+
+        // Create a valid legacy v5 Myonic SQLite database
+        var v5Path = Path.Combine(_backupsDir, "legacy_v5.db3");
+        var v5Conn = new SQLite.SQLiteAsyncConnection(v5Path, storeDateTimeAsTicks: false);
+        foreach (var mig in Myonic.Data.Migrations.Migrations.All.Where(m => m.Version <= 5).OrderBy(m => m.Version))
+        {
+            await v5Conn.RunInTransactionAsync(conn =>
+            {
+                foreach (var sql in mig.Statements)
+                    conn.Execute(sql);
+                conn.Execute($"PRAGMA user_version = {mig.Version}");
+            });
+        }
+        await v5Conn.InsertAsync(new TrainingProgram { Name = "Из старого бэкапа v5" });
+        await v5Conn.CloseAsync();
+
+        var restored = await _service.RestoreSqliteBackupAsync(v5Path);
+
+        Assert.True(restored);
+        var liveConn = await _database.GetConnectionAsync();
+        var version = await liveConn.ExecuteScalarAsync<int>("PRAGMA user_version");
+        Assert.Equal(Myonic.Data.Migrations.Migrations.LatestVersion, version);
+
+        var programs = await liveConn.Table<TrainingProgram>().ToListAsync();
+        Assert.Contains(programs, p => p.Name == "Из старого бэкапа v5");
+        Assert.DoesNotContain(programs, p => p.Name == "До отката");
+    }
 }

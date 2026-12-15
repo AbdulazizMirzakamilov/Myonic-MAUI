@@ -313,6 +313,39 @@ public class AuditRegressionTests : IAsyncLifetime
         Assert.DoesNotContain("AncientWorkout", capturedPrompt);
     }
 
+    [Fact]
+    public void GeminiAiAnalysisService_Dispose_DoesNotDisposeInjectedHttpClient()
+    {
+        using var externalClient = new HttpClient(new InlineHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))));
+        var service = new GeminiAiAnalysisService(new FakeAiSettings(), new EmptySessionRepo(), externalClient);
+
+        service.Dispose();
+
+        // External HttpClient must remain usable after service disposal
+        var exception = Record.Exception(() => externalClient.Timeout = TimeSpan.FromSeconds(10));
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public async Task MyonicDatabase_DisposeAsync_IsIdempotent()
+    {
+        var tempDbPath = Path.Combine(Path.GetTempPath(), $"myonic-dispose-test-{Guid.NewGuid():N}.db3");
+        var db = new MyonicDatabase(tempDbPath);
+        try
+        {
+            await db.GetConnectionAsync();
+            await db.DisposeAsync();
+            await db.DisposeAsync();
+        }
+        finally
+        {
+            if (File.Exists(tempDbPath))
+            {
+                try { File.Delete(tempDbPath); } catch { }
+            }
+        }
+    }
+
     private sealed class InlineHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> fn) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => fn(request);
