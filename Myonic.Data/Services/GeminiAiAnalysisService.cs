@@ -160,48 +160,78 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
 
     public async Task<AiAnalysisResult> AnalyzeWorkoutSessionAsync(int sessionId, CancellationToken cancellationToken = default)
     {
-        var apiKey = await _settingsService.GetApiKeyAsync();
-        if (string.IsNullOrWhiteSpace(apiKey))
+        try
         {
-            return AiAnalysisResult.Failure("API-ключ не задан в Настройках приложения. Перейдите в Настройки и сохраните ваш API-ключ.");
-        }
+            cancellationToken.ThrowIfCancellationRequested();
 
-        var detail = await _sessionRepository.GetSessionDetailAsync(sessionId);
-        if (detail == null)
+            var apiKey = await _settingsService.GetApiKeyAsync();
+            if (string.IsNullOrWhiteSpace(apiKey))
+            {
+                return AiAnalysisResult.Failure("API-ключ не задан в Настройках приложения. Перейдите в Настройки и сохраните ваш API-ключ.");
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var detail = await _sessionRepository.GetSessionDetailAsync(sessionId);
+            if (detail == null)
+            {
+                return AiAnalysisResult.Failure($"Тренировка с ID {sessionId} не найдена в базе данных.");
+            }
+
+            var planFact = PlanFactAnalyzer.Analyze(detail);
+            var prompt = AiPromptBuilder.BuildWorkoutAnalysisPrompt(detail, planFact);
+            var provider = _settingsService.Provider;
+            var model = _settingsService.GetSelectedModel();
+            var baseUrl = _settingsService.GetBaseUrl();
+
+            return await GenerateAnalysisAsync(provider, apiKey, model, baseUrl, prompt, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return AiAnalysisResult.Failure($"Тренировка с ID {sessionId} не найдена в базе данных.");
+            return AiAnalysisResult.Failure("Анализ тренировки был отменён.");
         }
-
-        var planFact = PlanFactAnalyzer.Analyze(detail);
-        var prompt = AiPromptBuilder.BuildWorkoutAnalysisPrompt(detail, planFact);
-        var provider = _settingsService.Provider;
-        var model = _settingsService.GetSelectedModel();
-        var baseUrl = _settingsService.GetBaseUrl();
-
-        return await GenerateAnalysisAsync(provider, apiKey, model, baseUrl, prompt, cancellationToken);
+        catch (Exception ex)
+        {
+            return AiAnalysisResult.Failure($"Не удалось подготовить анализ тренировки: {SanitizeErrorMessage(ex.Message)}");
+        }
     }
 
     public async Task<AiAnalysisResult> AnalyzeExerciseProgressAsync(int exerciseId, int days = 90, CancellationToken cancellationToken = default)
     {
-        var apiKey = await _settingsService.GetApiKeyAsync();
-        if (string.IsNullOrWhiteSpace(apiKey))
+        try
         {
-            return AiAnalysisResult.Failure("API-ключ не задан в Настройках приложения. Перейдите в Настройки и сохраните ваш API-ключ.");
-        }
+            cancellationToken.ThrowIfCancellationRequested();
 
-        var history = await _sessionRepository.GetExerciseHistoryAsync(exerciseId);
-        if (history == null || string.IsNullOrWhiteSpace(history.ExerciseName))
+            var apiKey = await _settingsService.GetApiKeyAsync();
+            if (string.IsNullOrWhiteSpace(apiKey))
+            {
+                return AiAnalysisResult.Failure("API-ключ не задан в Настройках приложения. Перейдите в Настройки и сохраните ваш API-ключ.");
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var history = await _sessionRepository.GetExerciseHistoryAsync(exerciseId, days > 0 ? days : null);
+            if (history == null || string.IsNullOrWhiteSpace(history.ExerciseName))
+            {
+                return AiAnalysisResult.Failure($"Упражнение с ID {exerciseId} не найдено.");
+            }
+
+            var filteredHistory = FilterHistoryByDays(history, days);
+            var prompt = AiPromptBuilder.BuildExerciseProgressPrompt(filteredHistory, days);
+            var provider = _settingsService.Provider;
+            var model = _settingsService.GetSelectedModel();
+            var baseUrl = _settingsService.GetBaseUrl();
+
+            return await GenerateAnalysisAsync(provider, apiKey, model, baseUrl, prompt, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return AiAnalysisResult.Failure($"Упражнение с ID {exerciseId} не найдено.");
+            return AiAnalysisResult.Failure("Анализ прогресса был отменён.");
         }
-
-        var filteredHistory = FilterHistoryByDays(history, days);
-        var prompt = AiPromptBuilder.BuildExerciseProgressPrompt(filteredHistory, days);
-        var provider = _settingsService.Provider;
-        var model = _settingsService.GetSelectedModel();
-        var baseUrl = _settingsService.GetBaseUrl();
-
-        return await GenerateAnalysisAsync(provider, apiKey, model, baseUrl, prompt, cancellationToken);
+        catch (Exception ex)
+        {
+            return AiAnalysisResult.Failure($"Не удалось подготовить анализ прогресса: {SanitizeErrorMessage(ex.Message)}");
+        }
     }
 
     private static ExerciseHistorySummary FilterHistoryByDays(ExerciseHistorySummary source, int days)
@@ -210,8 +240,11 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
             return source;
 
         var cutoffUtc = DateTime.UtcNow.AddDays(-days);
+        if (source.Sessions.All(s => Myonic.Core.Time.DateTimeNormalization.NormalizeStorageToUtc(s.Date) >= cutoffUtc))
+            return source;
+
         var filteredSessions = source.Sessions
-            .Where(s => (s.Date.Kind == DateTimeKind.Utc ? s.Date : s.Date.ToUniversalTime()) >= cutoffUtc)
+            .Where(s => Myonic.Core.Time.DateTimeNormalization.NormalizeStorageToUtc(s.Date) >= cutoffUtc)
             .ToList();
 
         return new ExerciseHistorySummary

@@ -1,20 +1,50 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Myonic.Core.Models;
 using Myonic.Core.Services;
+using Myonic.Core.Time;
+using Myonic.Data.Migrations;
 
 namespace Myonic.Data.Services;
 
 public sealed class DataBackupService : IDataBackupService
 {
+    private const long MaxBackupJsonBytes = 100 * 1024 * 1024; // 100 MB safety guard
+    private const int MinSqliteFileBytes = 100; // Minimum SQLite header size
     private static readonly byte[] SqliteHeaderMagic = Encoding.ASCII.GetBytes("SQLite format 3\0");
+    private static readonly CultureInfo RussianCulture = new("ru-RU");
+
+    private static readonly string[] CoreRequiredTables =
+    [
+        "Exercise",
+        "TrainingProgram",
+        "ProgramWorkout",
+        "ProgramExercise",
+        "ScheduledWorkout",
+        "WorkoutSession",
+        "WorkoutExercise",
+        "SetEntry",
+        "PersonalRecord"
+    ];
+
+    private static readonly string[] V6RequiredTables =
+    [
+        "BodyMeasurement",
+        "Goal"
+    ];
 
     private static readonly JsonSerializerOptions ExportJsonOptions = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
+    private static readonly JsonSerializerOptions ImportJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
     };
 
     private readonly MyonicDatabase _database;
@@ -26,47 +56,81 @@ public sealed class DataBackupService : IDataBackupService
 
     public async Task<string> ExportToJsonAsync(string? targetFilePath = null)
     {
-        var db = await _database.GetConnectionAsync();
-
-        var exercises = await db.Table<Exercise>().ToListAsync();
-        var programs = await db.Table<TrainingProgram>().ToListAsync();
-        var workouts = await db.Table<ProgramWorkout>().ToListAsync();
-        var programExercises = await db.Table<ProgramExercise>().ToListAsync();
-        var schedules = await db.Table<ScheduledWorkout>().ToListAsync();
-        var sessions = await db.Table<WorkoutSession>().ToListAsync();
-        var workoutExercises = await db.Table<WorkoutExercise>().ToListAsync();
-        var setEntries = await db.Table<SetEntry>().ToListAsync();
-        var prs = await db.Table<PersonalRecord>().ToListAsync();
-        var measurements = await db.Table<BodyMeasurement>().ToListAsync();
-        var goals = await db.Table<Goal>().ToListAsync();
-
-        var root = new BackupDataRoot
+        var snapshot = await _database.ReadTransactionAsync(conn =>
         {
-            Metadata = new BackupMetadata
+            var exercises = conn.Table<Exercise>().ToList();
+            var programs = conn.Table<TrainingProgram>().ToList();
+            var workouts = conn.Table<ProgramWorkout>().ToList();
+            var programExercises = conn.Table<ProgramExercise>().ToList();
+            var schedules = conn.Table<ScheduledWorkout>().ToList();
+            var sessions = conn.Table<WorkoutSession>().ToList();
+            var workoutExercises = conn.Table<WorkoutExercise>().ToList();
+            var setEntries = conn.Table<SetEntry>().ToList();
+            var prs = conn.Table<PersonalRecord>().ToList();
+            var measurements = conn.Table<BodyMeasurement>().ToList();
+            var goals = conn.Table<Goal>().ToList();
+
+            // Восстанавливаем явный DateTimeKind (UTC для меток времени и Unspecified для календарных дат)
+            foreach (var s in schedules)
             {
-                SchemaVersion = 1,
-                AppVersion = "1.0",
-                ExportedAt = DateTime.UtcNow,
-                AppName = "Myonic",
-                TotalWorkoutsCount = sessions.Count,
-                TotalSetsCount = setEntries.Count,
-                TotalProgramsCount = programs.Count,
-                TotalExercisesCount = exercises.Count,
-                TotalMeasurementsCount = measurements.Count,
-                TotalGoalsCount = goals.Count
-            },
-            Exercises = exercises,
-            Programs = programs,
-            Workouts = workouts,
-            ProgramExercises = programExercises,
-            Schedules = schedules,
-            Sessions = sessions,
-            WorkoutExercises = workoutExercises,
-            SetEntries = setEntries,
-            PersonalRecords = prs,
-            BodyMeasurements = measurements,
-            Goals = goals
-        };
+                s.Date = DateTimeNormalization.NormalizeCalendarDate(s.Date);
+                s.OriginalDate = DateTimeNormalization.NormalizeCalendarDate(s.OriginalDate);
+            }
+            foreach (var s in sessions)
+            {
+                s.StartedAt = DateTimeNormalization.NormalizeStorageToUtc(s.StartedAt);
+                s.FinishedAt = DateTimeNormalization.NormalizeStorageToUtc(s.FinishedAt);
+            }
+            foreach (var se in setEntries)
+            {
+                se.CompletedAt = DateTimeNormalization.NormalizeStorageToUtc(se.CompletedAt);
+            }
+            foreach (var pr in prs)
+            {
+                pr.AchievedAt = DateTimeNormalization.NormalizeStorageToUtc(pr.AchievedAt);
+            }
+            foreach (var bm in measurements)
+            {
+                bm.Date = DateTimeNormalization.NormalizeCalendarDate(bm.Date);
+                bm.CreatedAt = DateTimeNormalization.NormalizeStorageToUtc(bm.CreatedAt);
+            }
+            foreach (var g in goals)
+            {
+                g.TargetDate = DateTimeNormalization.NormalizeCalendarDate(g.TargetDate);
+                g.CreatedAt = DateTimeNormalization.NormalizeStorageToUtc(g.CreatedAt);
+                g.AchievedAt = DateTimeNormalization.NormalizeStorageToUtc(g.AchievedAt);
+            }
+
+            return new BackupDataRoot
+            {
+                Metadata = new BackupMetadata
+                {
+                    SchemaVersion = 1,
+                    AppVersion = "1.0",
+                    ExportedAt = DateTime.UtcNow,
+                    AppName = "Myonic",
+                    TotalWorkoutsCount = sessions.Count,
+                    TotalSetsCount = setEntries.Count,
+                    TotalProgramsCount = programs.Count,
+                    TotalExercisesCount = exercises.Count,
+                    TotalMeasurementsCount = measurements.Count,
+                    TotalGoalsCount = goals.Count
+                },
+                Exercises = exercises,
+                Programs = programs,
+                Workouts = workouts,
+                ProgramExercises = programExercises,
+                Schedules = schedules,
+                Sessions = sessions,
+                WorkoutExercises = workoutExercises,
+                SetEntries = setEntries,
+                PersonalRecords = prs,
+                BodyMeasurements = measurements,
+                Goals = goals
+            };
+        });
+
+        var root = snapshot;
 
         if (string.IsNullOrWhiteSpace(targetFilePath))
         {
@@ -84,64 +148,97 @@ public sealed class DataBackupService : IDataBackupService
             }
         }
 
-        await using (var fileStream = File.Create(targetFilePath))
+        var tempPath = targetFilePath + $".{Guid.NewGuid():N}.tmp";
+        try
         {
-            await JsonSerializer.SerializeAsync(fileStream, root, ExportJsonOptions);
+            await using (var fileStream = File.Create(tempPath))
+            {
+                await JsonSerializer.SerializeAsync(fileStream, root, ExportJsonOptions);
+                await fileStream.FlushAsync();
+            }
+
+            File.Move(tempPath, targetFilePath, overwrite: true);
+            return targetFilePath;
         }
-        return targetFilePath;
+        catch
+        {
+            if (File.Exists(tempPath))
+            {
+                try { File.Delete(tempPath); } catch { }
+            }
+            throw;
+        }
     }
 
     public async Task<BackupSummary> ImportFromJsonAsync(string jsonContent)
     {
         if (string.IsNullOrWhiteSpace(jsonContent))
         {
-            return new BackupSummary { Success = false, ErrorMessage = "Файл пуст или содержит некорректные данные." };
+            return FailureSummary("Файл пуст или содержит некорректные данные.");
         }
 
-        BackupDataRoot? root;
+        if (Encoding.UTF8.GetByteCount(jsonContent) > MaxBackupJsonBytes)
+        {
+            return FailureSummary("Размер JSON-файла превышает допустимый предел (100 МБ).");
+        }
+
+        ImportBackupEnvelope? envelope;
         try
         {
-            var options = new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true
-            };
-            root = JsonSerializer.Deserialize<BackupDataRoot>(jsonContent, options);
+            envelope = JsonSerializer.Deserialize<ImportBackupEnvelope>(jsonContent, ImportJsonOptions);
         }
         catch (Exception ex)
         {
-            return new BackupSummary
-            {
-                Success = false,
-                ErrorMessage = $"Ошибка разбора JSON: {ex.Message}"
-            };
+            return FailureSummary($"Ошибка разбора JSON: {ex.Message}");
         }
 
-        if (root == null || root.Metadata == null)
+        return await ImportEnvelopeAsync(envelope);
+    }
+
+    public async Task<BackupSummary> ImportFromJsonStreamAsync(Stream jsonStream)
+    {
+        ArgumentNullException.ThrowIfNull(jsonStream);
+
+        if (jsonStream.CanSeek)
         {
-            return new BackupSummary
+            if (jsonStream.Length == 0)
             {
-                Success = false,
-                ErrorMessage = "Неверная структура резервной копии Myonic."
-            };
+                return FailureSummary("Файл пуст или содержит некорректные данные.");
+            }
+
+            if (jsonStream.Length > MaxBackupJsonBytes)
+            {
+                return FailureSummary("Размер JSON-файла превышает допустимый предел (100 МБ).");
+            }
         }
 
-        if (root.Metadata.SchemaVersion < 1 || root.Metadata.SchemaVersion > 1)
+        ImportBackupEnvelope? envelope;
+        try
         {
-            return new BackupSummary
-            {
-                Success = false,
-                ErrorMessage = $"Неподдерживаемая версия схемы резервной копии: {root.Metadata.SchemaVersion}."
-            };
+            envelope = await JsonSerializer.DeserializeAsync<ImportBackupEnvelope>(jsonStream, ImportJsonOptions);
+        }
+        catch (Exception ex)
+        {
+            return FailureSummary($"Ошибка разбора JSON: {ex.Message}");
         }
 
-        var db = await _database.GetConnectionAsync();
+        return await ImportEnvelopeAsync(envelope);
+    }
+
+    private async Task<BackupSummary> ImportEnvelopeAsync(ImportBackupEnvelope? envelope)
+    {
+        var validationError = ValidateAndNormalizeEnvelope(envelope);
+        if (validationError != null)
+        {
+            return FailureSummary(validationError);
+        }
+
+        var valid = envelope!;
 
         try
         {
-            await db.ExecuteAsync("PRAGMA foreign_keys = ON");
-
-            // Execute all deletions and insertions in topological order inside an atomic SQLite transaction
-            await db.RunInTransactionAsync(conn =>
+            // All deletions, insertions, and integrity verification execute serialized with lifecycle/write locks
+            await _database.WriteAsync(conn =>
             {
                 // 1. Clear current tables in reverse topological order (children first)
                 conn.Execute("DELETE FROM PersonalRecord");
@@ -157,61 +254,233 @@ public sealed class DataBackupService : IDataBackupService
                 conn.Execute("DELETE FROM Exercise");
 
                 // 2. Bulk insert in forward topological order (parents first) preserving explicit IDs
-                InsertOrReplaceList(conn, root.Exercises);
-                InsertOrReplaceList(conn, root.Programs);
-                InsertOrReplaceList(conn, root.Workouts);
-                InsertOrReplaceList(conn, root.ProgramExercises);
-                InsertOrReplaceList(conn, root.Schedules);
-                InsertOrReplaceList(conn, root.Sessions);
-                InsertOrReplaceList(conn, root.WorkoutExercises);
-                InsertOrReplaceList(conn, root.SetEntries);
-                InsertOrReplaceList(conn, root.PersonalRecords);
-                InsertOrReplaceList(conn, root.BodyMeasurements);
-                InsertOrReplaceList(conn, root.Goals);
+                InsertOrReplaceList(conn, valid.Exercises);
+                InsertOrReplaceList(conn, valid.Programs);
+                InsertOrReplaceList(conn, valid.Workouts);
+                InsertOrReplaceList(conn, valid.ProgramExercises);
+                InsertOrReplaceList(conn, valid.Schedules);
+                InsertOrReplaceList(conn, valid.Sessions);
+                InsertOrReplaceList(conn, valid.WorkoutExercises);
+                InsertOrReplaceList(conn, valid.SetEntries);
+                InsertOrReplaceList(conn, valid.PersonalRecords);
+                InsertOrReplaceList(conn, valid.BodyMeasurements);
+                InsertOrReplaceList(conn, valid.Goals);
+
+                // 3. Verify referential integrity BEFORE committing the transaction
+                var fkViolations = conn.Query<FkCheckRow>("PRAGMA foreign_key_check");
+                if (fkViolations.Count > 0)
+                {
+                    throw new InvalidDataException("Нарушена ссылочная целостность данных в резервной копии.");
+                }
             });
 
-            // Integrity and foreign key check after import
-            var integrity = await db.ExecuteScalarAsync<string>("PRAGMA integrity_check");
+            var integrity = await _database.ReadAsync(db => db.ExecuteScalarAsync<string>("PRAGMA integrity_check"));
             if (!string.Equals(integrity, "ok", StringComparison.OrdinalIgnoreCase))
             {
-                return new BackupSummary
-                {
-                    Success = false,
-                    ErrorMessage = $"Ошибка целостности базы после импорта: {integrity}"
-                };
-            }
-
-            var fkViolations = await db.QueryScalarsAsync<string>("PRAGMA foreign_key_check");
-            if (fkViolations.Count > 0)
-            {
-                return new BackupSummary
-                {
-                    Success = false,
-                    ErrorMessage = "Нарушена ссылочная целостность данных в резервной копии."
-                };
+                return FailureSummary($"Ошибка целостности базы после импорта: {integrity}");
             }
 
             return new BackupSummary
             {
                 Success = true,
-                ExercisesCount = root.Exercises?.Count ?? 0,
-                ProgramsCount = root.Programs?.Count ?? 0,
-                SessionsCount = root.Sessions?.Count ?? 0,
-                SetsCount = root.SetEntries?.Count ?? 0,
-                RecordsCount = root.PersonalRecords?.Count ?? 0,
-                MeasurementsCount = root.BodyMeasurements?.Count ?? 0,
-                GoalsCount = root.Goals?.Count ?? 0
+                ExercisesCount = valid.Exercises?.Count ?? 0,
+                ProgramsCount = valid.Programs?.Count ?? 0,
+                SessionsCount = valid.Sessions?.Count ?? 0,
+                SetsCount = valid.SetEntries?.Count ?? 0,
+                RecordsCount = valid.PersonalRecords?.Count ?? 0,
+                MeasurementsCount = valid.BodyMeasurements?.Count ?? 0,
+                GoalsCount = valid.Goals?.Count ?? 0
             };
+        }
+        catch (InvalidDataException ex)
+        {
+            return FailureSummary(ex.Message);
         }
         catch (Exception ex)
         {
-            return new BackupSummary
-            {
-                Success = false,
-                ErrorMessage = $"Критическая ошибка при записи в базу: {ex.Message}"
-            };
+            return FailureSummary($"Критическая ошибка при записи в базу: {ex.Message}");
         }
     }
+
+    private static string? ValidateAndNormalizeEnvelope(ImportBackupEnvelope? envelope)
+    {
+        if (envelope == null || envelope.Metadata == null)
+        {
+            return "Неверная структура резервной копии Myonic.";
+        }
+
+        if (!string.IsNullOrWhiteSpace(envelope.Metadata.AppName) &&
+            !string.Equals(envelope.Metadata.AppName.Trim(), "Myonic", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Неверный источник резервной копии: {envelope.Metadata.AppName}.";
+        }
+
+        if (envelope.Metadata.SchemaVersion < 1 || envelope.Metadata.SchemaVersion > 1)
+        {
+            return $"Неподдерживаемая версия схемы резервной копии: {envelope.Metadata.SchemaVersion}.";
+        }
+
+        bool hasAnySection =
+            envelope.Exercises != null ||
+            envelope.Programs != null ||
+            envelope.Workouts != null ||
+            envelope.ProgramExercises != null ||
+            envelope.Schedules != null ||
+            envelope.Sessions != null ||
+            envelope.WorkoutExercises != null ||
+            envelope.SetEntries != null ||
+            envelope.PersonalRecords != null ||
+            envelope.BodyMeasurements != null ||
+            envelope.Goals != null;
+
+        if (!hasAnySection)
+        {
+            return "Резервная копия не содержит разделов данных Myonic.";
+        }
+
+        if (HasInvalidOrDuplicateIds(envelope.Exercises, e => e.Id) ||
+            HasInvalidOrDuplicateIds(envelope.Programs, p => p.Id) ||
+            HasInvalidOrDuplicateIds(envelope.Workouts, w => w.Id) ||
+            HasInvalidOrDuplicateIds(envelope.ProgramExercises, pe => pe.Id) ||
+            HasInvalidOrDuplicateIds(envelope.Schedules, s => s.Id) ||
+            HasInvalidOrDuplicateIds(envelope.Sessions, s => s.Id) ||
+            HasInvalidOrDuplicateIds(envelope.WorkoutExercises, we => we.Id) ||
+            HasInvalidOrDuplicateIds(envelope.SetEntries, se => se.Id) ||
+            HasInvalidOrDuplicateIds(envelope.PersonalRecords, pr => pr.Id) ||
+            HasInvalidOrDuplicateIds(envelope.BodyMeasurements, bm => bm.Id) ||
+            HasInvalidOrDuplicateIds(envelope.Goals, g => g.Id))
+        {
+            return "Резервная копия содержит дублирующиеся или некорректные идентификаторы записей.";
+        }
+
+        if (envelope.Exercises?.Any(e => string.IsNullOrWhiteSpace(e.Name)) == true ||
+            envelope.Programs?.Any(p => string.IsNullOrWhiteSpace(p.Name)) == true ||
+            envelope.Workouts?.Any(w => string.IsNullOrWhiteSpace(w.Name)) == true)
+        {
+            return "Резервная копия содержит повреждённые записи с пустыми обязательными названиями.";
+        }
+
+        // Normalize backward-compatible defaults and DateTime values for older v1 exports
+        if (envelope.Schedules != null && envelope.Schedules.Count > 0)
+        {
+            var idRemap = new Dictionary<int, int>();
+            var deduped = new Dictionary<(int ProgramWorkoutId, DateTime Date), ScheduledWorkout>();
+            foreach (var sw in envelope.Schedules)
+            {
+                sw.Date = DateTimeNormalization.NormalizeCalendarDate(sw.Date);
+                sw.OriginalDate = DateTimeNormalization.NormalizeCalendarDate(sw.OriginalDate);
+
+                var key = (sw.ProgramWorkoutId, sw.Date);
+                if (!deduped.TryGetValue(key, out var existing))
+                {
+                    deduped[key] = sw;
+                }
+                else
+                {
+                    static int StatusPriority(ScheduledWorkoutStatus status) => status switch
+                    {
+                        ScheduledWorkoutStatus.Completed => 3,
+                        ScheduledWorkoutStatus.Cancelled => 2,
+                        _ => 1
+                    };
+
+                    if (StatusPriority(sw.Status) > StatusPriority(existing.Status))
+                    {
+                        idRemap[existing.Id] = sw.Id;
+                        deduped[key] = sw;
+                    }
+                    else
+                    {
+                        idRemap[sw.Id] = existing.Id;
+                    }
+                }
+            }
+
+            if (idRemap.Count > 0 && envelope.Sessions != null)
+            {
+                foreach (var session in envelope.Sessions)
+                {
+                    if (session.ScheduledWorkoutId.HasValue &&
+                        idRemap.TryGetValue(session.ScheduledWorkoutId.Value, out var keptId))
+                    {
+                        session.ScheduledWorkoutId = keptId;
+                    }
+                }
+            }
+
+            envelope.Schedules = deduped.Values.OrderBy(s => s.Id).ToList();
+        }
+
+        if (envelope.PersonalRecords != null)
+        {
+            foreach (var pr in envelope.PersonalRecords)
+            {
+                if (pr.Reps <= 0) pr.Reps = 1;
+                pr.AchievedAt = DateTimeNormalization.NormalizeInputToUtc(pr.AchievedAt);
+            }
+        }
+
+        if (envelope.Sessions != null)
+        {
+            foreach (var s in envelope.Sessions)
+            {
+                s.Title ??= string.Empty;
+                s.StartedAt = DateTimeNormalization.NormalizeInputToUtc(s.StartedAt);
+                s.FinishedAt = DateTimeNormalization.NormalizeInputToUtc(s.FinishedAt);
+            }
+        }
+
+        if (envelope.SetEntries != null)
+        {
+            foreach (var se in envelope.SetEntries)
+            {
+                se.CompletedAt = DateTimeNormalization.NormalizeInputToUtc(se.CompletedAt);
+            }
+        }
+
+        if (envelope.BodyMeasurements != null)
+        {
+            foreach (var bm in envelope.BodyMeasurements)
+            {
+                bm.Date = DateTimeNormalization.NormalizeCalendarDate(bm.Date);
+                bm.CreatedAt = DateTimeNormalization.NormalizeInputToUtc(bm.CreatedAt);
+            }
+        }
+
+        if (envelope.Goals != null)
+        {
+            foreach (var g in envelope.Goals)
+            {
+                g.TargetDate = DateTimeNormalization.NormalizeCalendarDate(g.TargetDate);
+                g.CreatedAt = DateTimeNormalization.NormalizeInputToUtc(g.CreatedAt);
+                g.AchievedAt = DateTimeNormalization.NormalizeInputToUtc(g.AchievedAt);
+            }
+        }
+
+        return null;
+    }
+
+    private static bool HasInvalidOrDuplicateIds<T>(IReadOnlyList<T>? items, Func<T, int> idSelector)
+    {
+        if (items == null || items.Count == 0) return false;
+        var seen = new HashSet<int>(items.Count);
+        foreach (var item in items)
+        {
+            if (item == null) return true;
+            var id = idSelector(item);
+            if (id <= 0 || !seen.Add(id))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static BackupSummary FailureSummary(string errorMessage) => new()
+    {
+        Success = false,
+        ErrorMessage = errorMessage
+    };
 
     public async Task<BackupFileInfo> CreateSqliteBackupAsync(string? targetDirectory = null)
     {
@@ -238,10 +507,10 @@ public sealed class DataBackupService : IDataBackupService
             throw new FileNotFoundException("Файл резервной копии не найден.", backupFilePath);
         }
 
-        // Validate SQLite header
-        using (var stream = File.OpenRead(backupFilePath))
+        // Validate SQLite header and minimum size
+        await using (var stream = File.OpenRead(backupFilePath))
         {
-            if (stream.Length < 16)
+            if (stream.Length < MinSqliteFileBytes)
             {
                 throw new InvalidDataException("Файл повреждён или не является базой данных SQLite.");
             }
@@ -254,7 +523,7 @@ public sealed class DataBackupService : IDataBackupService
             }
         }
 
-        // Validate SQLite integrity in a temporary read-only/isolated copy before touching live DB
+        // Validate integrity, Myonic schema, migration compatibility, and FK consistency in an isolated copy
         var tempVerifyPath = Path.Combine(Path.GetTempPath(), $"myonic_verify_{Guid.NewGuid():N}.db3");
         try
         {
@@ -267,6 +536,48 @@ public sealed class DataBackupService : IDataBackupService
                 {
                     throw new InvalidDataException($"Файл резервной копии повреждён: {verifyIntegrity}");
                 }
+
+                var userVersion = await verifyConn.ExecuteScalarAsync<int>("PRAGMA user_version");
+                if (userVersion < 1 || userVersion > Migrator.LatestVersion)
+                {
+                    throw new InvalidDataException(
+                        $"Файл не соответствует поддерживаемой схеме Myonic (версия схемы: {userVersion}).");
+                }
+
+                var tableNames = (await verifyConn.QueryScalarsAsync<string>(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var requiredTable in CoreRequiredTables)
+                {
+                    if (!tableNames.Contains(requiredTable))
+                    {
+                        throw new InvalidDataException(
+                            $"Файл не является базой данных Myonic (отсутствует таблица {requiredTable}).");
+                    }
+                }
+
+                if (userVersion >= 6)
+                {
+                    foreach (var v6Table in V6RequiredTables)
+                    {
+                        if (!tableNames.Contains(v6Table))
+                        {
+                            throw new InvalidDataException(
+                                $"Файл не соответствует схеме Myonic (отсутствует таблица {v6Table}).");
+                        }
+                    }
+                }
+
+                // Verify forward migration and referential integrity before touching the live DB
+                await verifyConn.ExecuteAsync("PRAGMA foreign_keys = ON");
+                await Migrator.MigrateAsync(verifyConn);
+
+                var fkViolations = await verifyConn.QueryScalarsAsync<string>("PRAGMA foreign_key_check");
+                if (fkViolations.Count > 0)
+                {
+                    throw new InvalidDataException("Нарушена ссылочная целостность в файле резервной копии.");
+                }
             }
             finally
             {
@@ -275,16 +586,24 @@ public sealed class DataBackupService : IDataBackupService
         }
         finally
         {
-            if (File.Exists(tempVerifyPath))
-            {
-                try { File.Delete(tempVerifyPath); } catch { }
-            }
+            DeleteFileAndSidecars(tempVerifyPath);
         }
 
         // Atomically replace database file under exclusive init lock with rollback protection
         await _database.ReplaceDatabaseFileAsync(backupFilePath);
 
         return true;
+    }
+
+    private static void DeleteFileAndSidecars(string dbPath)
+    {
+        foreach (var path in new[] { dbPath, dbPath + "-wal", dbPath + "-shm" })
+        {
+            if (File.Exists(path))
+            {
+                try { File.Delete(path); } catch { }
+            }
+        }
     }
 
     public Task<IReadOnlyList<BackupFileInfo>> GetAvailableBackupsAsync(string? directory = null)
@@ -321,15 +640,15 @@ public sealed class DataBackupService : IDataBackupService
         return Task.FromResult(false);
     }
 
-    public async Task ClearAllUserDataAsync(bool keepDefaultExercises = true)
+    public Task ClearAllUserDataAsync(bool keepDefaultExercises = true)
     {
-        var db = await _database.GetConnectionAsync();
-
-        await db.RunInTransactionAsync(conn =>
+        return _database.WriteConnectionAsync(async db =>
         {
-            conn.Execute("PRAGMA foreign_keys = OFF");
-            try
+            await db.ExecuteAsync("PRAGMA foreign_keys = ON");
+
+            await db.RunInTransactionAsync(conn =>
             {
+                conn.Execute("DELETE FROM PersonalRecord");
                 conn.Execute("DELETE FROM SetEntry");
                 conn.Execute("DELETE FROM WorkoutExercise");
                 conn.Execute("DELETE FROM WorkoutSession");
@@ -337,7 +656,6 @@ public sealed class DataBackupService : IDataBackupService
                 conn.Execute("DELETE FROM ProgramWorkout");
                 conn.Execute("DELETE FROM TrainingProgram");
                 conn.Execute("DELETE FROM ScheduledWorkout");
-                conn.Execute("DELETE FROM PersonalRecord");
                 conn.Execute("DELETE FROM BodyMeasurement");
                 conn.Execute("DELETE FROM Goal");
 
@@ -349,14 +667,10 @@ public sealed class DataBackupService : IDataBackupService
                 {
                     conn.Execute("DELETE FROM Exercise");
                 }
-            }
-            finally
-            {
-                conn.Execute("PRAGMA foreign_keys = ON");
-            }
-        });
+            });
 
-        await db.ExecuteAsync("VACUUM");
+            await db.ExecuteAsync("VACUUM");
+        });
     }
 
     private static void InsertOrReplaceList<T>(SQLite.SQLiteConnection conn, IEnumerable<T>? items)
@@ -382,7 +696,28 @@ public sealed class DataBackupService : IDataBackupService
             SizeBytes = fi.Length,
             CreatedAt = fi.CreationTime,
             SizeFormatted = sizeText,
-            DateFormatted = fi.CreationTime.ToString("d MMMM yyyy, HH:mm", new System.Globalization.CultureInfo("ru-RU"))
+            DateFormatted = fi.CreationTime.ToString("d MMMM yyyy, HH:mm", RussianCulture)
         };
+    }
+
+    private sealed class ImportBackupEnvelope
+    {
+        public BackupMetadata? Metadata { get; set; }
+        public List<Exercise>? Exercises { get; set; }
+        public List<TrainingProgram>? Programs { get; set; }
+        public List<ProgramWorkout>? Workouts { get; set; }
+        public List<ProgramExercise>? ProgramExercises { get; set; }
+        public List<ScheduledWorkout>? Schedules { get; set; }
+        public List<WorkoutSession>? Sessions { get; set; }
+        public List<WorkoutExercise>? WorkoutExercises { get; set; }
+        public List<SetEntry>? SetEntries { get; set; }
+        public List<PersonalRecord>? PersonalRecords { get; set; }
+        public List<BodyMeasurement>? BodyMeasurements { get; set; }
+        public List<Goal>? Goals { get; set; }
+    }
+
+    private sealed class FkCheckRow
+    {
+        public string Table { get; set; } = string.Empty;
     }
 }

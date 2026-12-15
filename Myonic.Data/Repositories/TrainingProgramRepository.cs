@@ -1,6 +1,8 @@
 using Myonic.Core.Formatting;
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
+using Myonic.Core.Time;
+using SQLite;
 
 namespace Myonic.Data.Repositories;
 
@@ -10,92 +12,96 @@ public sealed class TrainingProgramRepository : ITrainingProgramRepository
 
     public TrainingProgramRepository(MyonicDatabase database) => _database = database;
 
-    public async Task<int> GetCountAsync()
+    public Task<int> GetCountAsync()
     {
-        var db = await _database.GetConnectionAsync();
-        return await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM TrainingProgram WHERE IsArchived = 0");
+        return _database.ReadAsync(db =>
+            db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM TrainingProgram WHERE IsArchived = 0"));
     }
 
     public async Task<IReadOnlyList<ProgramSummary>> GetSummariesAsync()
     {
-        var db = await _database.GetConnectionAsync();
+        return await _database.ReadAsync<IReadOnlyList<ProgramSummary>>(async db =>
+        {
+            var items = await db.QueryAsync<ProgramSummary>(
+                """
+                SELECT p.Id, p.Name, p.Description,
+                       (SELECT COUNT(*) FROM ProgramWorkout w WHERE w.ProgramId = p.Id) AS WorkoutCount
+                FROM TrainingProgram p
+                WHERE p.IsArchived = 0
+                """);
 
-        var items = await db.QueryAsync<ProgramSummary>(
-            """
-            SELECT p.Id, p.Name, p.Description,
-                   (SELECT COUNT(*) FROM ProgramWorkout w WHERE w.ProgramId = p.Id) AS WorkoutCount
-            FROM TrainingProgram p
-            WHERE p.IsArchived = 0
-            """);
-
-        // Сортировка в C#, потому что ORDER BY в SQLite не умеет кириллицу без учёта регистра
-        return items.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            // Сортировка в C#, потому что ORDER BY в SQLite не умеет кириллицу без учёта регистра
+            return items.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        });
     }
 
-    public async Task<TrainingProgram?> GetProgramAsync(int id)
+    public Task<TrainingProgram?> GetProgramAsync(int id)
     {
-        var db = await _database.GetConnectionAsync();
-        return await db.FindAsync<TrainingProgram>(id);
+        return _database.ReadAsync<TrainingProgram?>(db => db.FindAsync<TrainingProgram?>(id));
     }
 
-    public async Task<IReadOnlyList<ProgramDetailOverview>> GetAllProgramOverviewsAsync()
+    public Task<IReadOnlyList<ProgramDetailOverview>> GetAllProgramOverviewsAsync()
     {
-        var db = await _database.GetConnectionAsync();
+        return _database.ReadTransactionAsync(db =>
+        {
+            var programs = db.Table<TrainingProgram>()
+                .Where(p => !p.IsArchived)
+                .ToList();
 
-        var programs = await db.Table<TrainingProgram>()
-            .Where(p => !p.IsArchived)
-            .ToListAsync();
+            if (programs.Count == 0)
+                return [];
 
-        if (programs.Count == 0)
-            return [];
+            var workouts = db.Query<ProgramWorkout>(
+                """
+                SELECT pw.* FROM ProgramWorkout pw
+                INNER JOIN TrainingProgram p ON p.Id = pw.ProgramId
+                WHERE p.IsArchived = 0
+                ORDER BY pw."Order" ASC, pw.Id ASC
+                """);
 
-        var workouts = await db.QueryAsync<ProgramWorkout>(
-            """
-            SELECT pw.* FROM ProgramWorkout pw
-            INNER JOIN TrainingProgram p ON p.Id = pw.ProgramId
-            WHERE p.IsArchived = 0
-            ORDER BY pw."Order" ASC
-            """);
+            var exerciseRows = db.Query<ProgramWorkoutExercisePreview>(
+                """
+                SELECT pe.Id, pe.ProgramWorkoutId, pe.ExerciseId, e.Name AS ExerciseName,
+                       pe."Order", pe.Sets, pe.Reps, pe.RepsMax, pe.Weight, pe.Rpe, pe.RpeMax, pe.RestSeconds, pe.Notes
+                FROM ProgramExercise pe
+                INNER JOIN ProgramWorkout pw ON pw.Id = pe.ProgramWorkoutId
+                INNER JOIN TrainingProgram p ON p.Id = pw.ProgramId
+                INNER JOIN Exercise e ON e.Id = pe.ExerciseId
+                WHERE p.IsArchived = 0
+                ORDER BY pw."Order" ASC, pe."Order" ASC, pe.Id ASC
+                """);
 
-        var exerciseRows = await db.QueryAsync<ProgramWorkoutExercisePreview>(
-            """
-            SELECT pe.Id, pe.ProgramWorkoutId, pe.ExerciseId, e.Name AS ExerciseName,
-                   pe."Order", pe.Sets, pe.Reps, pe.RepsMax, pe.Weight, pe.Rpe, pe.RpeMax, pe.RestSeconds, pe.Notes
-            FROM ProgramExercise pe
-            INNER JOIN ProgramWorkout pw ON pw.Id = pe.ProgramWorkoutId
-            INNER JOIN TrainingProgram p ON p.Id = pw.ProgramId
-            INNER JOIN Exercise e ON e.Id = pe.ExerciseId
-            WHERE p.IsArchived = 0
-            ORDER BY pw."Order" ASC, pe."Order" ASC
-            """);
-
-        return BuildProgramOverviews(programs, workouts, exerciseRows);
+            return BuildProgramOverviews(programs, workouts, exerciseRows);
+        });
     }
 
-    public async Task<ProgramDetailOverview?> GetProgramOverviewAsync(int programId)
+    public Task<ProgramDetailOverview?> GetProgramOverviewAsync(int programId)
     {
-        var db = await _database.GetConnectionAsync();
-        var program = await db.FindAsync<TrainingProgram>(programId);
-        if (program is null) return null;
+        return _database.ReadTransactionAsync(db =>
+        {
+            var program = db.Find<TrainingProgram>(programId);
+            if (program is null) return null;
 
-        var workouts = await db.Table<ProgramWorkout>()
-            .Where(w => w.ProgramId == programId)
-            .OrderBy(w => w.Order)
-            .ToListAsync();
+            var workouts = db.Table<ProgramWorkout>()
+                .Where(w => w.ProgramId == programId)
+                .OrderBy(w => w.Order)
+                .ThenBy(w => w.Id)
+                .ToList();
 
-        var exerciseRows = await db.QueryAsync<ProgramWorkoutExercisePreview>(
-            """
-            SELECT pe.Id, pe.ProgramWorkoutId, pe.ExerciseId, e.Name AS ExerciseName,
-                   pe."Order", pe.Sets, pe.Reps, pe.RepsMax, pe.Weight, pe.Rpe, pe.RpeMax, pe.RestSeconds, pe.Notes
-            FROM ProgramExercise pe
-            INNER JOIN ProgramWorkout pw ON pw.Id = pe.ProgramWorkoutId
-            INNER JOIN Exercise e ON e.Id = pe.ExerciseId
-            WHERE pw.ProgramId = ?
-            ORDER BY pw."Order" ASC, pe."Order" ASC
-            """,
-            programId);
+            var exerciseRows = db.Query<ProgramWorkoutExercisePreview>(
+                """
+                SELECT pe.Id, pe.ProgramWorkoutId, pe.ExerciseId, e.Name AS ExerciseName,
+                       pe."Order", pe.Sets, pe.Reps, pe.RepsMax, pe.Weight, pe.Rpe, pe.RpeMax, pe.RestSeconds, pe.Notes
+                FROM ProgramExercise pe
+                INNER JOIN ProgramWorkout pw ON pw.Id = pe.ProgramWorkoutId
+                INNER JOIN Exercise e ON e.Id = pe.ExerciseId
+                WHERE pw.ProgramId = ?
+                ORDER BY pw."Order" ASC, pe."Order" ASC, pe.Id ASC
+                """,
+                programId);
 
-        return BuildProgramOverviews([program], workouts, exerciseRows).FirstOrDefault();
+            return BuildProgramOverviews([program], workouts, exerciseRows).FirstOrDefault();
+        });
     }
 
     private static IReadOnlyList<ProgramDetailOverview> BuildProgramOverviews(
@@ -153,71 +159,78 @@ public sealed class TrainingProgramRepository : ITrainingProgramRepository
         return result;
     }
 
-    public async Task<int> AddProgramAsync(TrainingProgram program)
+    public Task<int> AddProgramAsync(TrainingProgram program)
     {
         program.Name = NormalizeName(program.Name, "Название программы");
-        await EnsureProgramNameIsUniqueAsync(program.Name, exceptId: 0);
 
-        var db = await _database.GetConnectionAsync();
-        await db.InsertAsync(program);
-        return program.Id;
+        return _database.WriteAsync(conn =>
+        {
+            EnsureProgramNameIsUnique(conn, program.Name, exceptId: 0);
+            conn.Insert(program);
+            return program.Id;
+        });
     }
 
-    public async Task UpdateProgramAsync(TrainingProgram program)
+    public Task UpdateProgramAsync(TrainingProgram program)
     {
         program.Name = NormalizeName(program.Name, "Название программы");
-        await EnsureProgramNameIsUniqueAsync(program.Name, exceptId: program.Id);
 
-        var db = await _database.GetConnectionAsync();
-        await db.UpdateAsync(program);
+        return _database.WriteAsync(conn =>
+        {
+            EnsureProgramNameIsUnique(conn, program.Name, exceptId: program.Id);
+            conn.Update(program);
+        });
     }
 
-    public async Task DeleteProgramAsync(int id)
+    public Task DeleteProgramAsync(int id)
     {
-        var db = await _database.GetConnectionAsync();
-        // Тренировки и расписание удалятся каскадом, история сохранится
-        await db.ExecuteAsync("DELETE FROM TrainingProgram WHERE Id = ?", id);
+        return _database.WriteAsync(conn =>
+        {
+            // Тренировки и расписание удалятся каскадом, история сохранится
+            conn.Execute("DELETE FROM TrainingProgram WHERE Id = ?", id);
+        });
     }
 
     public async Task<IReadOnlyList<ProgramWorkout>> GetWorkoutsAsync(int programId)
     {
-        var db = await _database.GetConnectionAsync();
-        return await db.Table<ProgramWorkout>()
-            .Where(w => w.ProgramId == programId)
-            .OrderBy(w => w.Order)
-            .ToListAsync();
+        return await _database.ReadAsync<IReadOnlyList<ProgramWorkout>>(async db =>
+            await db.Table<ProgramWorkout>()
+                .Where(w => w.ProgramId == programId)
+                .OrderBy(w => w.Order)
+                .ThenBy(w => w.Id)
+                .ToListAsync());
     }
 
-    public async Task<ProgramWorkout?> GetWorkoutAsync(int id)
+    public Task<ProgramWorkout?> GetWorkoutAsync(int id)
     {
-        var db = await _database.GetConnectionAsync();
-        return await db.FindAsync<ProgramWorkout>(id);
+        return _database.ReadAsync<ProgramWorkout?>(db => db.FindAsync<ProgramWorkout?>(id));
     }
 
-    public async Task<int> AddWorkoutAsync(ProgramWorkout workout)
-    {
-        workout.Name = NormalizeName(workout.Name, "Название тренировки");
-
-        var db = await _database.GetConnectionAsync();
-        var maxOrder = await db.ExecuteScalarAsync<int>(
-            """SELECT COALESCE(MAX("Order"), 0) FROM ProgramWorkout WHERE ProgramId = ?""",
-            workout.ProgramId);
-
-        workout.Order = maxOrder + 1;
-        await db.InsertAsync(workout);
-        return workout.Id;
-    }
-
-    public async Task UpdateWorkoutAsync(ProgramWorkout workout)
+    public Task<int> AddWorkoutAsync(ProgramWorkout workout)
     {
         workout.Name = NormalizeName(workout.Name, "Название тренировки");
 
-        var db = await _database.GetConnectionAsync();
-        await db.RunInTransactionAsync(conn =>
+        return _database.WriteAsync(conn =>
+        {
+            var maxOrder = conn.ExecuteScalar<int>(
+                """SELECT COALESCE(MAX("Order"), 0) FROM ProgramWorkout WHERE ProgramId = ?""",
+                workout.ProgramId);
+
+            workout.Order = maxOrder + 1;
+            conn.Insert(workout);
+            return workout.Id;
+        });
+    }
+
+    public Task UpdateWorkoutAsync(ProgramWorkout workout)
+    {
+        workout.Name = NormalizeName(workout.Name, "Название тренировки");
+
+        return _database.WriteAsync(conn =>
         {
             conn.Update(workout);
 
-            var today = DateTime.Today;
+            var today = DateTimeNormalization.NormalizeCalendarDate(DateTime.Today);
             var futurePlanned = conn.Table<ScheduledWorkout>()
                 .Where(sw => sw.ProgramWorkoutId == workout.Id
                     && sw.Status == ScheduledWorkoutStatus.Planned
@@ -245,10 +258,12 @@ public sealed class TrainingProgramRepository : ITrainingProgramRepository
         });
     }
 
-    public async Task DeleteWorkoutAsync(int id)
+    public Task DeleteWorkoutAsync(int id)
     {
-        var db = await _database.GetConnectionAsync();
-        await db.ExecuteAsync("DELETE FROM ProgramWorkout WHERE Id = ?", id);
+        return _database.WriteAsync(conn =>
+        {
+            conn.Execute("DELETE FROM ProgramWorkout WHERE Id = ?", id);
+        });
     }
 
     private static string NormalizeName(string name, string fieldTitle)
@@ -258,10 +273,9 @@ public sealed class TrainingProgramRepository : ITrainingProgramRepository
         return name.Trim();
     }
 
-    private async Task EnsureProgramNameIsUniqueAsync(string name, int exceptId)
+    private static void EnsureProgramNameIsUnique(SQLiteConnection conn, string name, int exceptId)
     {
-        var db = await _database.GetConnectionAsync();
-        var existing = await db.QueryAsync<TrainingProgram>(
+        var existing = conn.Query<TrainingProgram>(
             "SELECT Id, Name FROM TrainingProgram WHERE IsArchived = 0 AND Id != ?", exceptId);
         if (existing.Any(p => p.Id != exceptId && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException($"Программа «{name}» уже существует.");

@@ -10,7 +10,8 @@ public static class Migrations
         new Migration(4, "Add reps to personal record", AddRepsToPersonalRecord.Statements),
         new Migration(5, "Add muscle groups to exercise", AddMuscleGroupsToExercise.Statements),
         new Migration(6, "Add body measurements and goals", AddBodyMeasurementsAndGoals.Statements),
-        new Migration(7, "Add performance indexes", AddPerformanceIndexes.Statements)
+        new Migration(7, "Add performance indexes", AddPerformanceIndexes.Statements),
+        new Migration(8, "Add scheduled workout unique constraint", AddScheduledWorkoutUniqueConstraint.Statements)
     ];
 
     public static int LatestVersion => All.Max(m => m.Version);

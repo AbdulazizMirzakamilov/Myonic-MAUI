@@ -6,6 +6,16 @@ public enum ExerciseType
     Isolation   // изолирующее
 }
 
+public static class ExerciseTypeExtensions
+{
+    public static string ToDisplayText(this ExerciseType type) => type switch
+    {
+        ExerciseType.Compound => "Базовое",
+        ExerciseType.Isolation => "Изолирующее",
+        _ => type.ToString()
+    };
+}
+
 public enum MuscleGroup
 {
     None = 0,               // Не указана / Все

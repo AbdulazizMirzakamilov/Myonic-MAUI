@@ -1,6 +1,7 @@
 using Myonic.Core.Calculators;
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
+using Myonic.Core.Time;
 
 namespace Myonic.Data.Repositories;
 
@@ -10,176 +11,212 @@ public sealed class PersonalRecordRepository : IPersonalRecordRepository
 
     public PersonalRecordRepository(MyonicDatabase database) => _database = database;
 
-    public async Task<int> GetCountAsync()
+    public Task<int> GetCountAsync()
     {
-        var db = await _database.GetConnectionAsync();
-        return await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PersonalRecord");
+        return _database.ReadAsync(db => db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PersonalRecord"));
     }
 
     public async Task<IReadOnlyList<PersonalRecordItem>> GetAllAsync()
     {
-        var db = await _database.GetConnectionAsync();
-        var rows = await db.QueryAsync<PersonalRecordRow>(
-            @"SELECT pr.Id, pr.ExerciseId, e.Name AS ExerciseName, pr.Type, pr.Weight, pr.Reps, pr.AchievedAt, pr.SetEntryId
-              FROM PersonalRecord pr
-              JOIN Exercise e ON pr.ExerciseId = e.Id
-              ORDER BY pr.AchievedAt DESC");
+        return await _database.ReadAsync(async db =>
+        {
+            var rows = await db.QueryAsync<PersonalRecordRow>(
+                @"SELECT pr.Id, pr.ExerciseId, e.Name AS ExerciseName, pr.Type, pr.Weight, pr.Reps, pr.AchievedAt, pr.SetEntryId
+                  FROM PersonalRecord pr
+                  JOIN Exercise e ON pr.ExerciseId = e.Id
+                  ORDER BY pr.AchievedAt DESC");
 
-        return rows.Select(Map).ToList();
+            return (IReadOnlyList<PersonalRecordItem>)rows.Select(Map).ToList();
+        });
     }
 
     public async Task<IReadOnlyList<PersonalRecordItem>> GetByExerciseAsync(int exerciseId)
     {
-        var db = await _database.GetConnectionAsync();
-        var rows = await db.QueryAsync<PersonalRecordRow>(
-            @"SELECT pr.Id, pr.ExerciseId, e.Name AS ExerciseName, pr.Type, pr.Weight, pr.Reps, pr.AchievedAt, pr.SetEntryId
-              FROM PersonalRecord pr
-              JOIN Exercise e ON pr.ExerciseId = e.Id
-              WHERE pr.ExerciseId = ?
-              ORDER BY pr.AchievedAt DESC",
-            exerciseId);
+        return await _database.ReadAsync(async db =>
+        {
+            var rows = await db.QueryAsync<PersonalRecordRow>(
+                @"SELECT pr.Id, pr.ExerciseId, e.Name AS ExerciseName, pr.Type, pr.Weight, pr.Reps, pr.AchievedAt, pr.SetEntryId
+                  FROM PersonalRecord pr
+                  JOIN Exercise e ON pr.ExerciseId = e.Id
+                  WHERE pr.ExerciseId = ?
+                  ORDER BY pr.AchievedAt DESC",
+                exerciseId);
 
-        return rows.Select(Map).ToList();
+            return (IReadOnlyList<PersonalRecordItem>)rows.Select(Map).ToList();
+        });
     }
 
     public async Task<PersonalRecordItem?> GetBestRecordAsync(int exerciseId, RecordType type)
     {
-        var db = await _database.GetConnectionAsync();
-        var rows = await db.QueryAsync<PersonalRecordRow>(
-            @"SELECT pr.Id, pr.ExerciseId, e.Name AS ExerciseName, pr.Type, pr.Weight, pr.Reps, pr.AchievedAt, pr.SetEntryId
-              FROM PersonalRecord pr
-              JOIN Exercise e ON pr.ExerciseId = e.Id
-              WHERE pr.ExerciseId = ? AND pr.Type = ?
-              ORDER BY pr.Weight DESC, pr.Reps DESC, pr.AchievedAt DESC
-              LIMIT 1",
-            exerciseId,
-            (int)type);
+        return await _database.ReadAsync(async db =>
+        {
+            var rows = await db.QueryAsync<PersonalRecordRow>(
+                @"SELECT pr.Id, pr.ExerciseId, e.Name AS ExerciseName, pr.Type, pr.Weight, pr.Reps, pr.AchievedAt, pr.SetEntryId
+                  FROM PersonalRecord pr
+                  JOIN Exercise e ON pr.ExerciseId = e.Id
+                  WHERE pr.ExerciseId = ? AND pr.Type = ?
+                  ORDER BY pr.Weight DESC, pr.Reps DESC, pr.AchievedAt DESC
+                  LIMIT 1",
+                exerciseId,
+                (int)type);
 
-        var first = rows.FirstOrDefault();
-        return first == null ? null : Map(first);
+            var first = rows.FirstOrDefault();
+            return first == null ? null : Map(first);
+        });
     }
 
-    public async Task<int> AddManualRecordAsync(int exerciseId, RecordType type, double weight, int reps, DateTime achievedAt)
+    public Task<int> AddManualRecordAsync(int exerciseId, RecordType type, double weight, int reps, DateTime achievedAt)
     {
         if (weight <= 0)
             throw new ArgumentException("Вес должен быть больше 0.", nameof(weight));
         if (reps <= 0)
             throw new ArgumentException("Количество повторений должно быть больше 0.", nameof(reps));
 
-        var db = await _database.GetConnectionAsync();
-        var ex = await db.Table<Exercise>().Where(e => e.Id == exerciseId).FirstOrDefaultAsync();
-        if (ex == null)
-            throw new InvalidOperationException($"Упражнение с ID {exerciseId} не найдено.");
+        var normalizedAchievedAt = DateTimeNormalization.NormalizeInputToUtc(achievedAt);
 
-        var record = new PersonalRecord
+        return _database.WriteAsync(conn =>
         {
-            ExerciseId = exerciseId,
-            Type = type,
-            Weight = weight,
-            Reps = reps,
-            AchievedAt = achievedAt,
-            SetEntryId = null
-        };
+            var ex = conn.Find<Exercise>(exerciseId);
+            if (ex == null)
+                throw new InvalidOperationException($"Упражнение с ID {exerciseId} не найдено.");
 
-        await db.InsertAsync(record);
-        return record.Id;
+            var record = new PersonalRecord
+            {
+                ExerciseId = exerciseId,
+                Type = type,
+                Weight = weight,
+                Reps = reps,
+                AchievedAt = normalizedAchievedAt,
+                SetEntryId = null
+            };
+
+            conn.Insert(record);
+            GoalSyncHelper.SyncAfterRecordMutation(conn, [exerciseId]);
+            return record.Id;
+        });
     }
 
-    public async Task DeleteRecordAsync(int id)
+    public Task DeleteRecordAsync(int id)
     {
-        var db = await _database.GetConnectionAsync();
-        await db.DeleteAsync<PersonalRecord>(id);
+        return _database.WriteAsync(conn =>
+        {
+            var pr = conn.Find<PersonalRecord>(id);
+            if (pr == null) return;
+
+            conn.Delete<PersonalRecord>(id);
+            GoalSyncHelper.SyncAfterRecordMutation(conn, [pr.ExerciseId]);
+        });
     }
 
-    public async Task<IReadOnlyList<PersonalRecordItem>> CheckAndRecordNewPrsAsync(
+    public Task<IReadOnlyList<PersonalRecordItem>> CheckAndRecordNewPrsAsync(
         int workoutExerciseId,
         int setEntryId,
         double weight,
         int reps)
     {
-        if (weight <= 0 || reps <= 0) return [];
+        if (weight <= 0 || reps <= 0)
+            return Task.FromResult<IReadOnlyList<PersonalRecordItem>>([]);
 
-        var db = await _database.GetConnectionAsync();
-        var we = await db.Table<WorkoutExercise>().Where(w => w.Id == workoutExerciseId).FirstOrDefaultAsync();
-        if (we == null) return [];
-
-        var exercise = await db.Table<Exercise>().Where(e => e.Id == we.ExerciseId).FirstOrDefaultAsync();
-        if (exercise == null) return [];
-
-        var newPrs = new List<PersonalRecordItem>();
-        var now = DateTime.UtcNow;
-
-        // 1. Проверяем MaxWeight - максимальный поднятый рабочий вес в подходе
-        var currentMaxWeight = await db.ExecuteScalarAsync<double?>(
-            "SELECT MAX(Weight) FROM PersonalRecord WHERE ExerciseId = ? AND Type = ?",
-            we.ExerciseId,
-            (int)RecordType.MaxWeight);
-
-        if (currentMaxWeight == null || weight > currentMaxWeight.Value)
+        return _database.WriteAsync<IReadOnlyList<PersonalRecordItem>>(conn =>
         {
-            var pr = new PersonalRecord
-            {
-                ExerciseId = we.ExerciseId,
-                Type = RecordType.MaxWeight,
-                Weight = weight,
-                Reps = reps,
-                AchievedAt = now,
-                SetEntryId = setEntryId
-            };
-            await db.InsertAsync(pr);
-            newPrs.Add(new PersonalRecordItem
-            {
-                Id = pr.Id,
-                ExerciseId = pr.ExerciseId,
-                ExerciseName = exercise.Name,
-                Type = pr.Type,
-                Weight = pr.Weight,
-                Reps = pr.Reps,
-                AchievedAt = pr.AchievedAt,
-                SetEntryId = pr.SetEntryId
-            });
-        }
+            var we = conn.Find<WorkoutExercise>(workoutExerciseId);
+            if (we == null) return [];
 
-        // 2. Для «Большой тройки» (жим лёжа, приседания, становая тяга) автоматически
-        // рассчитываем 1ПМ по всем 7 формулам и фиксируем среднее значение в Зале славы
-        if (OneRepMaxCalculator.IsBigThree(exercise.Name))
-        {
-            var avg1Rm = OneRepMaxCalculator.CalculateBigThreeAverage1Rm(weight, reps);
-            if (avg1Rm > 0)
-            {
-                var currentBest1Rm = await db.ExecuteScalarAsync<double?>(
-                    "SELECT MAX(Weight) FROM PersonalRecord WHERE ExerciseId = ? AND Type = ?",
-                    we.ExerciseId,
-                    (int)RecordType.OneRepMax);
+            var exercise = conn.Find<Exercise>(we.ExerciseId);
+            if (exercise == null) return [];
 
-                if (currentBest1Rm == null || avg1Rm > currentBest1Rm.Value)
+            var newPrs = new List<PersonalRecordItem>();
+            var now = DateTime.UtcNow;
+
+            // Защита от повторной фиксации рекорда тем же SetEntryId при гонке или повторе запроса
+            if (setEntryId > 0)
+            {
+                var existingForSet = conn.ExecuteScalar<int>(
+                    "SELECT COUNT(*) FROM PersonalRecord WHERE SetEntryId = ?",
+                    setEntryId);
+                if (existingForSet > 0)
                 {
-                    var pr1Rm = new PersonalRecord
-                    {
-                        ExerciseId = we.ExerciseId,
-                        Type = RecordType.OneRepMax,
-                        Weight = avg1Rm,
-                        Reps = reps,
-                        AchievedAt = now,
-                        SetEntryId = setEntryId
-                    };
-                    await db.InsertAsync(pr1Rm);
-                    newPrs.Add(new PersonalRecordItem
-                    {
-                        Id = pr1Rm.Id,
-                        ExerciseId = pr1Rm.ExerciseId,
-                        ExerciseName = exercise.Name,
-                        Type = pr1Rm.Type,
-                        Weight = pr1Rm.Weight,
-                        Reps = pr1Rm.Reps,
-                        AchievedAt = pr1Rm.AchievedAt,
-                        SetEntryId = pr1Rm.SetEntryId
-                    });
+                    return [];
                 }
             }
-        }
 
-        return newPrs;
+            // 1. Проверяем MaxWeight - максимальный поднятый рабочий вес в подходе
+            var currentMaxWeight = conn.ExecuteScalar<double?>(
+                "SELECT MAX(Weight) FROM PersonalRecord WHERE ExerciseId = ? AND Type = ?",
+                we.ExerciseId,
+                (int)RecordType.MaxWeight);
+
+            if (currentMaxWeight == null || weight > currentMaxWeight.Value)
+            {
+                var pr = new PersonalRecord
+                {
+                    ExerciseId = we.ExerciseId,
+                    Type = RecordType.MaxWeight,
+                    Weight = weight,
+                    Reps = reps,
+                    AchievedAt = now,
+                    SetEntryId = setEntryId
+                };
+                conn.Insert(pr);
+                newPrs.Add(new PersonalRecordItem
+                {
+                    Id = pr.Id,
+                    ExerciseId = pr.ExerciseId,
+                    ExerciseName = exercise.Name,
+                    Type = pr.Type,
+                    Weight = pr.Weight,
+                    Reps = pr.Reps,
+                    AchievedAt = pr.AchievedAt,
+                    SetEntryId = pr.SetEntryId
+                });
+            }
+
+            // 2. Для «Большой тройки» (жим лёжа, приседания, становая тяга) автоматически
+            // рассчитываем 1ПМ по всем 7 формулам и фиксируем среднее значение в Зале славы
+            if (OneRepMaxCalculator.IsBigThree(exercise.Name))
+            {
+                var avg1Rm = OneRepMaxCalculator.CalculateBigThreeAverage1Rm(weight, reps);
+                if (avg1Rm > 0)
+                {
+                    var currentBest1Rm = conn.ExecuteScalar<double?>(
+                        "SELECT MAX(Weight) FROM PersonalRecord WHERE ExerciseId = ? AND Type = ?",
+                        we.ExerciseId,
+                        (int)RecordType.OneRepMax);
+
+                    if (currentBest1Rm == null || avg1Rm > currentBest1Rm.Value)
+                    {
+                        var pr1Rm = new PersonalRecord
+                        {
+                            ExerciseId = we.ExerciseId,
+                            Type = RecordType.OneRepMax,
+                            Weight = avg1Rm,
+                            Reps = reps,
+                            AchievedAt = now,
+                            SetEntryId = setEntryId
+                        };
+                        conn.Insert(pr1Rm);
+                        newPrs.Add(new PersonalRecordItem
+                        {
+                            Id = pr1Rm.Id,
+                            ExerciseId = pr1Rm.ExerciseId,
+                            ExerciseName = exercise.Name,
+                            Type = pr1Rm.Type,
+                            Weight = pr1Rm.Weight,
+                            Reps = pr1Rm.Reps,
+                            AchievedAt = pr1Rm.AchievedAt,
+                            SetEntryId = pr1Rm.SetEntryId
+                        });
+                    }
+                }
+            }
+
+            if (newPrs.Count > 0)
+            {
+                GoalSyncHelper.SyncAfterRecordMutation(conn, [we.ExerciseId]);
+            }
+
+            return newPrs;
+        });
     }
 
     private static PersonalRecordItem Map(PersonalRecordRow r) => new()
@@ -190,7 +227,7 @@ public sealed class PersonalRecordRepository : IPersonalRecordRepository
         Type = (RecordType)r.Type,
         Weight = r.Weight,
         Reps = r.Reps,
-        AchievedAt = r.AchievedAt,
+        AchievedAt = DateTimeNormalization.NormalizeStorageToUtc(r.AchievedAt),
         SetEntryId = r.SetEntryId
     };
 

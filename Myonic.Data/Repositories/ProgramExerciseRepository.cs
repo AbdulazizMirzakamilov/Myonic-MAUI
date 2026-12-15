@@ -1,6 +1,7 @@
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
 using Myonic.Core.Validation;
+using SQLite;
 
 namespace Myonic.Data.Repositories;
 
@@ -12,115 +13,106 @@ public sealed class ProgramExerciseRepository : IProgramExerciseRepository
 
     public async Task<IReadOnlyList<ProgramExerciseDetail>> GetByWorkoutIdAsync(int workoutId)
     {
-        var db = await _database.GetConnectionAsync();
-        return await db.QueryAsync<ProgramExerciseDetail>(
-            """
-            SELECT pe.Id, pe.ProgramWorkoutId, pe.ExerciseId, e.Name AS ExerciseName, e.Type AS ExerciseType,
-                   pe."Order", pe.Sets, pe.Reps, pe.RepsMax, pe.Weight, pe.Rpe, pe.RpeMax, pe.RestSeconds, pe.Notes
-            FROM ProgramExercise pe
-            INNER JOIN Exercise e ON e.Id = pe.ExerciseId
-            WHERE pe.ProgramWorkoutId = ?
-            ORDER BY pe."Order" ASC
-            """,
-            workoutId);
+        return await _database.ReadAsync<IReadOnlyList<ProgramExerciseDetail>>(async db =>
+            await db.QueryAsync<ProgramExerciseDetail>(
+                """
+                SELECT pe.Id, pe.ProgramWorkoutId, pe.ExerciseId, e.Name AS ExerciseName, e.Type AS ExerciseType,
+                       pe."Order", pe.Sets, pe.Reps, pe.RepsMax, pe.Weight, pe.Rpe, pe.RpeMax, pe.RestSeconds, pe.Notes
+                FROM ProgramExercise pe
+                INNER JOIN Exercise e ON e.Id = pe.ExerciseId
+                WHERE pe.ProgramWorkoutId = ?
+                ORDER BY pe."Order" ASC, pe.Id ASC
+                """,
+                workoutId));
     }
 
-    public async Task<ProgramExercise?> GetByIdAsync(int id)
+    public Task<ProgramExercise?> GetByIdAsync(int id)
     {
-        var db = await _database.GetConnectionAsync();
-        return await db.FindAsync<ProgramExercise>(id);
+        return _database.ReadAsync<ProgramExercise?>(db => db.FindAsync<ProgramExercise?>(id));
     }
 
-    public async Task<int> AddAsync(ProgramExercise exercise)
+    public Task<int> AddAsync(ProgramExercise exercise)
     {
         ProgramExerciseValidator.Validate(exercise);
 
-        var db = await _database.GetConnectionAsync();
-
-        if (exercise.Order <= 0)
+        return _database.WriteAsync(conn =>
         {
-            var maxOrder = await db.ExecuteScalarAsync<int>(
-                "SELECT IFNULL(MAX(\"Order\"), 0) FROM ProgramExercise WHERE ProgramWorkoutId = ?",
-                exercise.ProgramWorkoutId);
-            exercise.Order = maxOrder + 1;
-        }
+            if (exercise.Order <= 0)
+            {
+                var maxOrder = conn.ExecuteScalar<int>(
+                    "SELECT IFNULL(MAX(\"Order\"), 0) FROM ProgramExercise WHERE ProgramWorkoutId = ?",
+                    exercise.ProgramWorkoutId);
+                exercise.Order = maxOrder + 1;
+            }
 
-        await db.InsertAsync(exercise);
-        return exercise.Id;
+            conn.Insert(exercise);
+            return exercise.Id;
+        });
     }
 
-    public async Task UpdateAsync(ProgramExercise exercise)
+    public Task UpdateAsync(ProgramExercise exercise)
     {
         ProgramExerciseValidator.Validate(exercise);
 
-        var db = await _database.GetConnectionAsync();
-        await db.UpdateAsync(exercise);
+        return _database.WriteAsync(conn => conn.Update(exercise));
     }
 
-    public async Task DeleteAsync(int id)
+    public Task DeleteAsync(int id)
     {
-        var db = await _database.GetConnectionAsync();
-        var item = await db.FindAsync<ProgramExercise>(id);
-        if (item == null) return;
+        return _database.WriteAsync(conn =>
+        {
+            var item = conn.Find<ProgramExercise>(id);
+            if (item == null) return;
 
-        await db.DeleteAsync(item);
+            conn.Delete(item);
 
-        // Recompact order
-        var remaining = await db.Table<ProgramExercise>()
-            .Where(e => e.ProgramWorkoutId == item.ProgramWorkoutId)
-            .OrderBy(e => e.Order)
-            .ToListAsync();
+            var remaining = conn.Table<ProgramExercise>()
+                .Where(e => e.ProgramWorkoutId == item.ProgramWorkoutId)
+                .OrderBy(e => e.Order)
+                .ThenBy(e => e.Id)
+                .ToList();
 
-        for (int i = 0; i < remaining.Count; i++)
+            NormalizeOrders(conn, remaining);
+        });
+    }
+
+    public Task MoveUpAsync(int id) => MoveRelativeAsync(id, delta: -1);
+
+    public Task MoveDownAsync(int id) => MoveRelativeAsync(id, delta: 1);
+
+    private Task MoveRelativeAsync(int id, int delta)
+    {
+        return _database.WriteAsync(conn =>
+        {
+            var current = conn.Find<ProgramExercise>(id);
+            if (current == null) return;
+
+            var ordered = conn.Table<ProgramExercise>()
+                .Where(e => e.ProgramWorkoutId == current.ProgramWorkoutId)
+                .OrderBy(e => e.Order)
+                .ThenBy(e => e.Id)
+                .ToList();
+
+            var index = ordered.FindIndex(e => e.Id == id);
+            var targetIndex = index + delta;
+            if (index < 0 || targetIndex < 0 || targetIndex >= ordered.Count)
+                return;
+
+            (ordered[index], ordered[targetIndex]) = (ordered[targetIndex], ordered[index]);
+            NormalizeOrders(conn, ordered);
+        });
+    }
+
+    private static void NormalizeOrders(SQLiteConnection conn, List<ProgramExercise> items)
+    {
+        for (int i = 0; i < items.Count; i++)
         {
             var expectedOrder = i + 1;
-            if (remaining[i].Order != expectedOrder)
+            if (items[i].Order != expectedOrder)
             {
-                remaining[i].Order = expectedOrder;
-                await db.UpdateAsync(remaining[i]);
+                items[i].Order = expectedOrder;
+                conn.Update(items[i]);
             }
         }
-    }
-
-    public async Task MoveUpAsync(int id)
-    {
-        var db = await _database.GetConnectionAsync();
-        var current = await db.FindAsync<ProgramExercise>(id);
-        if (current == null) return;
-
-        var prev = await db.Table<ProgramExercise>()
-            .Where(e => e.ProgramWorkoutId == current.ProgramWorkoutId && e.Order < current.Order)
-            .OrderByDescending(e => e.Order)
-            .FirstOrDefaultAsync();
-
-        if (prev == null) return;
-
-        var temp = current.Order;
-        current.Order = prev.Order;
-        prev.Order = temp;
-
-        await db.UpdateAsync(current);
-        await db.UpdateAsync(prev);
-    }
-
-    public async Task MoveDownAsync(int id)
-    {
-        var db = await _database.GetConnectionAsync();
-        var current = await db.FindAsync<ProgramExercise>(id);
-        if (current == null) return;
-
-        var next = await db.Table<ProgramExercise>()
-            .Where(e => e.ProgramWorkoutId == current.ProgramWorkoutId && e.Order > current.Order)
-            .OrderBy(e => e.Order)
-            .FirstOrDefaultAsync();
-
-        if (next == null) return;
-
-        var temp = current.Order;
-        current.Order = next.Order;
-        next.Order = temp;
-
-        await db.UpdateAsync(current);
-        await db.UpdateAsync(next);
     }
 }

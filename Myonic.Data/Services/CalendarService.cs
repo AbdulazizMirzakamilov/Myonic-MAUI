@@ -1,6 +1,7 @@
 using Myonic.Core.Calendar;
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
+using Myonic.Core.Time;
 
 namespace Myonic.Data.Services;
 
@@ -19,8 +20,8 @@ public sealed class CalendarService : ICalendarService
 
     public async Task<IReadOnlyList<CalendarWorkoutItem>> GetWorkoutsForDateAsync(DateTime date)
     {
-        var targetDate = date.Date;
-        var today = DateTime.Today;
+        var targetDate = DateTimeNormalization.NormalizeCalendarDate(date);
+        var today = DateTimeNormalization.NormalizeCalendarDate(DateTime.Today);
         var result = new List<CalendarWorkoutItem>();
 
         // 1. Completed sessions for this date
@@ -36,11 +37,14 @@ public sealed class CalendarService : ICalendarService
             var title = string.IsNullOrWhiteSpace(session.Title) ? "Тренировка" : session.Title.Trim();
             completedTitles.Add(title);
 
-            var timeText = session.StartedAt.ToLocalTime().ToString("HH:mm");
+            var startedUtc = DateTimeNormalization.NormalizeStorageToUtc(session.StartedAt);
+            var startedLocal = startedUtc.ToLocalTime();
+            var timeText = startedLocal.ToString("HH:mm");
             var durationText = string.Empty;
             if (session.FinishedAt.HasValue)
             {
-                var duration = session.FinishedAt.Value - session.StartedAt;
+                var finishedUtc = DateTimeNormalization.NormalizeStorageToUtc(session.FinishedAt.Value);
+                var duration = finishedUtc - startedUtc;
                 var minutes = (int)Math.Max(1, Math.Round(duration.TotalMinutes));
                 durationText = $"{minutes} мин";
             }
@@ -74,7 +78,7 @@ public sealed class CalendarService : ICalendarService
             {
                 SessionId = session.Id,
                 Title = title,
-                ScheduledDate = session.StartedAt.ToLocalTime().Date,
+                ScheduledDate = startedLocal.Date,
                 TimeText = timeText,
                 DurationText = durationText,
                 Status = CalendarWorkoutStatus.Completed,
@@ -132,17 +136,22 @@ public sealed class CalendarService : ICalendarService
         DateTime fromDate,
         DateTime toDate)
     {
+        var start = DateTimeNormalization.NormalizeCalendarDate(fromDate);
+        var end = DateTimeNormalization.NormalizeCalendarDate(toDate);
+
         // 1. Completed dates in range (passing local dates returns local calendar dates)
-        var completedDates = (await _sessionRepo.GetCompletedSessionDatesAsync(fromDate.Date, toDate.Date.AddDays(1)))
+        var completedDates = (await _sessionRepo.GetCompletedSessionDatesAsync(
+                DateTime.SpecifyKind(start, DateTimeKind.Local),
+                DateTime.SpecifyKind(end.AddDays(1), DateTimeKind.Local)))
             .ToHashSet();
 
         // 2. Per-workout active scheduled dates in range (accounts for moves, cancellations, and completions)
-        var scheduledDates = await _scheduleRepo.GetActiveScheduledDatesForRangeAsync(fromDate, toDate);
+        var scheduledDates = await _scheduleRepo.GetActiveScheduledDatesForRangeAsync(start, end);
 
-        var today = DateTime.Today;
+        var today = DateTimeNormalization.NormalizeCalendarDate(DateTime.Today);
         var indicators = new Dictionary<DateTime, CalendarDayIndicators>();
 
-        for (var date = fromDate.Date; date <= toDate.Date; date = date.AddDays(1))
+        for (var date = start; date <= end; date = date.AddDays(1))
         {
             var hasCompleted = completedDates.Contains(date);
             var isScheduledDay = scheduledDates.Contains(date);

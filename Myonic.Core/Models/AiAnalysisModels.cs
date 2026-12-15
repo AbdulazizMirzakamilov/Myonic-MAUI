@@ -53,18 +53,56 @@ public static class AiProviderDefaults
 
     public static IReadOnlyList<string> GetDefaultModels(AiProviderType provider) => provider switch
     {
-        AiProviderType.Gemini => ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash", "gemini-4-argon", "gemini-1.5-flash", "gemini-1.5-pro"],
-        AiProviderType.OpenAI => ["gpt-4o", "gpt-4o-mini", "o3-mini", "o1", "gpt-4-turbo"],
+        AiProviderType.Gemini =>
+        [
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-pro-preview",
+            "gemini-3-flash-preview"
+        ],
+        AiProviderType.OpenAI => ["gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini", "o4-mini", "o3-mini"],
         AiProviderType.DeepSeek => ["deepseek-chat", "deepseek-reasoner"],
-        AiProviderType.Groq => ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "mixtral-8x7b-32768"],
-        AiProviderType.Qwen => ["qwen-plus", "qwen-turbo", "qwen-max", "qwen2.5-72b-instruct"],
+        AiProviderType.Groq => ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
+        AiProviderType.Qwen => ["qwen-plus", "qwen-turbo", "qwen-max", "qwen3-235b-a22b"],
         AiProviderType.Mistral => ["mistral-large-latest", "mistral-small-latest", "codestral-latest"],
         AiProviderType.Nvidia => ["meta/llama-3.3-70b-instruct", "deepseek-ai/deepseek-r1"],
         AiProviderType.Kimi => ["moonshot-v1-8k", "moonshot-v1-32k", "moonshot-v1-128k"],
         AiProviderType.Zhipu => ["glm-4-plus", "glm-4-flash", "glm-4-air"],
         AiProviderType.Custom => ["custom-model"],
-        _ => ["gpt-4o-mini"]
+        _ => ["gpt-4.1-mini"]
     };
+
+    public static string GetDefaultModel(AiProviderType provider)
+    {
+        var defaults = GetDefaultModels(provider);
+        return defaults.Count > 0 ? defaults[0] : "gemini-3.8-flash";
+    }
+
+    public static string NormalizeModel(AiProviderType provider, string? modelName)
+    {
+        var clean = modelName?.Trim();
+        if (string.IsNullOrWhiteSpace(clean))
+            return GetDefaultModel(provider);
+
+        if (provider == AiProviderType.Gemini)
+        {
+            return clean.ToLowerInvariant() switch
+            {
+                "gemini-4-argon" or "gemini-2.0-flash" or "gemini-1.5-flash" or "gemini-2.5-flash" => "gemini-3.8-flash",
+                "gemini-2.0-flash-lite" or "gemini-2.5-flash-lite" => "gemini-3.5-flash-lite",
+                "gemini-1.5-pro" or "gemini-2.5-pro" => "gemini-3.1-pro-preview",
+                _ => clean
+            };
+        }
+
+        if (provider == AiProviderType.Groq && string.Equals(clean, "mixtral-8x7b-32768", StringComparison.OrdinalIgnoreCase))
+        {
+            return "llama-3.3-70b-versatile";
+        }
+
+        return clean;
+    }
 }
 
 public sealed class AiAnalysisResult

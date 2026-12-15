@@ -1,5 +1,6 @@
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
+using SQLite;
 
 namespace Myonic.Data.Repositories;
 
@@ -15,85 +16,88 @@ public sealed class ExerciseRepository : IExerciseRepository
         ExerciseType? type = null,
         bool includeArchived = false)
     {
-        var db = await _database.GetConnectionAsync();
-
-        var query = db.Table<Exercise>();
-        if (!includeArchived)
-            query = query.Where(e => e.IsArchived == false);
-
-        if (type.HasValue)
+        return await _database.ReadAsync<IReadOnlyList<Exercise>>(async db =>
         {
-            var t = type.Value;
-            query = query.Where(e => e.Type == t);
-        }
+            var query = db.Table<Exercise>();
+            if (!includeArchived)
+                query = query.Where(e => e.IsArchived == false);
 
-        var items = await query.ToListAsync();
+            if (type.HasValue)
+            {
+                var t = type.Value;
+                query = query.Where(e => e.Type == t);
+            }
 
-        if (muscleGroup.HasValue && muscleGroup.Value != MuscleGroup.None)
-        {
-            var mg = muscleGroup.Value;
-            items = items.Where(e => e.MuscleGroup == mg || e.SecondaryMuscleGroup == mg).ToList();
-        }
+            var items = await query.ToListAsync();
 
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var text = search.Trim();
-            items = items.Where(e => e.Name.Contains(text, StringComparison.OrdinalIgnoreCase)).ToList();
-        }
+            if (muscleGroup.HasValue && muscleGroup.Value != MuscleGroup.None)
+            {
+                var mg = muscleGroup.Value;
+                items = items.Where(e => e.MuscleGroup == mg || e.SecondaryMuscleGroup == mg).ToList();
+            }
 
-        return items.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var text = search.Trim();
+                items = items.Where(e => e.Name.Contains(text, StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+
+            return items.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        });
     }
 
-    public async Task<Exercise?> GetByIdAsync(int id)
+    public Task<Exercise?> GetByIdAsync(int id)
     {
-        var db = await _database.GetConnectionAsync();
-        return await db.FindAsync<Exercise>(id);
+        return _database.ReadAsync<Exercise?>(db => db.FindAsync<Exercise?>(id));
     }
 
-    public async Task<int> AddAsync(Exercise exercise)
+    public Task<int> AddAsync(Exercise exercise)
     {
         exercise.Name = NormalizeName(exercise.Name);
-        await EnsureNameIsUniqueAsync(exercise.Name, exceptId: 0);
-
         exercise.IsCustom = true;
         exercise.IsArchived = false;
 
-        var db = await _database.GetConnectionAsync();
-        await db.InsertAsync(exercise);
-        return exercise.Id;
+        return _database.WriteAsync(conn =>
+        {
+            EnsureNameIsUnique(conn, exercise.Name, exceptId: 0);
+            conn.Insert(exercise);
+            return exercise.Id;
+        });
     }
 
-    public async Task UpdateAsync(Exercise exercise)
+    public Task UpdateAsync(Exercise exercise)
     {
         exercise.Name = NormalizeName(exercise.Name);
-        await EnsureNameIsUniqueAsync(exercise.Name, exceptId: exercise.Id);
 
-        var db = await _database.GetConnectionAsync();
-        await db.UpdateAsync(exercise);
+        return _database.WriteAsync(conn =>
+        {
+            EnsureNameIsUnique(conn, exercise.Name, exceptId: exercise.Id);
+            conn.Update(exercise);
+        });
     }
 
-    public async Task<ExerciseRemoval> RemoveAsync(int id)
+    public Task<ExerciseRemoval> RemoveAsync(int id)
     {
-        var db = await _database.GetConnectionAsync();
-
-        var used = await db.ExecuteScalarAsync<int>(
-            """
-            SELECT EXISTS (
-                SELECT 1 FROM ProgramExercise WHERE ExerciseId = ?
-                UNION ALL SELECT 1 FROM WorkoutExercise WHERE ExerciseId = ?
-                UNION ALL SELECT 1 FROM PersonalRecord WHERE ExerciseId = ?
-            )
-            """, id, id, id) > 0;
-
-        if (used)
+        return _database.WriteAsync(conn =>
         {
-            await db.ExecuteAsync("UPDATE Exercise SET IsArchived = 1 WHERE Id = ?", id);
-            return ExerciseRemoval.Archived;
-        }
+            var used = conn.ExecuteScalar<int>(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM ProgramExercise WHERE ExerciseId = ?
+                    UNION ALL SELECT 1 FROM WorkoutExercise WHERE ExerciseId = ?
+                    UNION ALL SELECT 1 FROM PersonalRecord WHERE ExerciseId = ?
+                )
+                """, id, id, id) > 0;
 
-        // Внешние ключи (RESTRICT) подстрахуют, если между проверкой и удалением что-то изменится
-        await db.ExecuteAsync("DELETE FROM Exercise WHERE Id = ?", id);
-        return ExerciseRemoval.Deleted;
+            if (used)
+            {
+                conn.Execute("UPDATE Exercise SET IsArchived = 1 WHERE Id = ?", id);
+                return ExerciseRemoval.Archived;
+            }
+
+            conn.Execute("DELETE FROM Exercise WHERE Id = ?", id);
+            return ExerciseRemoval.Deleted;
+        });
     }
 
     private static string NormalizeName(string name)
@@ -103,10 +107,9 @@ public sealed class ExerciseRepository : IExerciseRepository
         return name.Trim();
     }
 
-    private async Task EnsureNameIsUniqueAsync(string name, int exceptId)
+    private static void EnsureNameIsUnique(SQLiteConnection conn, string name, int exceptId)
     {
-        var db = await _database.GetConnectionAsync();
-        var existing = await db.QueryAsync<Exercise>(
+        var existing = conn.Query<Exercise>(
             "SELECT Id, Name FROM Exercise WHERE IsArchived = 0 AND Id != ?", exceptId);
         if (existing.Any(e => e.Id != exceptId && string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException($"Упражнение «{name}» уже существует.");
