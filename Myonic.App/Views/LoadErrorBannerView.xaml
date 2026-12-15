@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:views="clr-namespace:Myonic.Views"
+             x:Class="Myonic.Views.LoadErrorBannerView"
+             x:Name="ThisErrorBanner"
+             x:DataType="views:LoadErrorBannerView"
+             IsVisible="{Binding HasError, Source={x:Reference ThisErrorBanner}, FallbackValue=False, TargetNullValue=False}">
+
+    <Border Stroke="{DynamicResource KineticCrimsonBrush}"
+            StrokeThickness="1.5"
+            BackgroundColor="{DynamicResource KineticSurface}"
+            StrokeShape="RoundRectangle 12"
+            Padding="14,10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" VerticalOptions="Center">
+            <VerticalStackLayout VerticalOptions="Center" Spacing="2">
+                <Label Text="ОШИБКА ЗАГРУЗКИ"
+                       TextColor="{DynamicResource KineticCrimson}"
+                       FontSize="10"
+                       FontAttributes="Bold" />
+                <Label Text="{Binding ErrorMessage, Source={x:Reference ThisErrorBanner}}"
+                       TextColor="{DynamicResource KineticText}"
+                       FontSize="13"
+                       LineBreakMode="WordWrap" />
+            </VerticalStackLayout>
+            <Button Grid.Column="1"
+                    Text="Повторить"
+                    Command="{Binding RetryCommand, Source={x:Reference ThisErrorBanner}}"
+                    Style="{StaticResource SecondaryActionButton}"
+                    HeightRequest="36"
+                    Padding="12,0"
+                    FontSize="12"
+                    VerticalOptions="Center" />
+        </Grid>
+    </Border>
+
+</ContentView>

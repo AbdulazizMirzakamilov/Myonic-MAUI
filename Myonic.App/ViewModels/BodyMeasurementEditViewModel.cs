@@ -1,8 +1,12 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Myonic.Core.Async;
+using Myonic.Core.Formatting;
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
 using Myonic.Core.Services;
+using Myonic.Core.Time;
+using Myonic.Services;
 
 namespace Myonic.ViewModels;
 
@@ -10,6 +14,7 @@ public partial class BodyMeasurementEditViewModel : ObservableObject, IQueryAttr
 {
     private readonly IBodyMeasurementRepository _repo;
     private readonly INotificationService? _notificationService;
+    private bool _isBusy;
 
     public BodyMeasurementEditViewModel(IBodyMeasurementRepository repo, INotificationService? notificationService = null)
     {
@@ -82,6 +87,7 @@ public partial class BodyMeasurementEditViewModel : ObservableObject, IQueryAttr
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[BodyMeasurementEditViewModel] ApplyQueryAttributes error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", "Не удалось загрузить данные замера: " + ex.Message);
         }
     }
 
@@ -127,11 +133,9 @@ public partial class BodyMeasurementEditViewModel : ObservableObject, IQueryAttr
     {
         if (string.IsNullOrWhiteSpace(delta)) return;
 
-        if (double.TryParse(delta.Replace(',', '.'),
-                System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out var d))
+        if (NumberParsingHelper.TryParseDouble(delta, out var d))
         {
-            var current = ParseDouble(WeightText);
+            var current = NumberParsingHelper.ParseDoubleOrZero(WeightText);
             if (current <= 0) current = 70.0;
             var next = Math.Max(0.5, Math.Round(current + d, 1));
             WeightText = next.ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
@@ -141,30 +145,33 @@ public partial class BodyMeasurementEditViewModel : ObservableObject, IQueryAttr
     [RelayCommand]
     private async Task SaveAsync()
     {
-        var weight = ParseDouble(WeightText);
+        if (_isBusy) return;
+        var weight = NumberParsingHelper.ParseDoubleOrZero(WeightText);
         if (weight <= 0)
         {
-            await Shell.Current.DisplayAlertAsync("Ошибка", "Введите корректный вес.", "OK");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", "Введите корректный вес.");
             return;
         }
 
+        _isBusy = true;
         try
         {
+            var normalizedDate = DateTimeNormalization.NormalizeCalendarDate(Date);
             if (IsEditing && MeasurementId > 0)
             {
                 var existing = await _repo.GetByIdAsync(MeasurementId);
                 if (existing != null)
                 {
-                    existing.Date = Date;
+                    existing.Date = normalizedDate;
                     existing.WeightKg = weight;
-                    existing.BodyFatPercentage = ParseNullableDouble(BodyFatText);
-                    existing.NeckCm = ParseNullableDouble(NeckText);
-                    existing.ChestCm = ParseNullableDouble(ChestText);
-                    existing.WaistCm = ParseNullableDouble(WaistText);
-                    existing.HipsCm = ParseNullableDouble(HipsText);
-                    existing.BicepsCm = ParseNullableDouble(BicepText);
-                    existing.ThighCm = ParseNullableDouble(ThighText);
-                    existing.CalfCm = ParseNullableDouble(CalfText);
+                    existing.BodyFatPercentage = NumberParsingHelper.ParseNullableDouble(BodyFatText);
+                    existing.NeckCm = NumberParsingHelper.ParseNullableDouble(NeckText);
+                    existing.ChestCm = NumberParsingHelper.ParseNullableDouble(ChestText);
+                    existing.WaistCm = NumberParsingHelper.ParseNullableDouble(WaistText);
+                    existing.HipsCm = NumberParsingHelper.ParseNullableDouble(HipsText);
+                    existing.BicepsCm = NumberParsingHelper.ParseNullableDouble(BicepText);
+                    existing.ThighCm = NumberParsingHelper.ParseNullableDouble(ThighText);
+                    existing.CalfCm = NumberParsingHelper.ParseNullableDouble(CalfText);
                     existing.Notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim();
 
                     await _repo.UpdateAsync(existing);
@@ -174,16 +181,16 @@ public partial class BodyMeasurementEditViewModel : ObservableObject, IQueryAttr
             {
                 var m = new BodyMeasurement
                 {
-                    Date = Date,
+                    Date = normalizedDate,
                     WeightKg = weight,
-                    BodyFatPercentage = ParseNullableDouble(BodyFatText),
-                    NeckCm = ParseNullableDouble(NeckText),
-                    ChestCm = ParseNullableDouble(ChestText),
-                    WaistCm = ParseNullableDouble(WaistText),
-                    HipsCm = ParseNullableDouble(HipsText),
-                    BicepsCm = ParseNullableDouble(BicepText),
-                    ThighCm = ParseNullableDouble(ThighText),
-                    CalfCm = ParseNullableDouble(CalfText),
+                    BodyFatPercentage = NumberParsingHelper.ParseNullableDouble(BodyFatText),
+                    NeckCm = NumberParsingHelper.ParseNullableDouble(NeckText),
+                    ChestCm = NumberParsingHelper.ParseNullableDouble(ChestText),
+                    WaistCm = NumberParsingHelper.ParseNullableDouble(WaistText),
+                    HipsCm = NumberParsingHelper.ParseNullableDouble(HipsText),
+                    BicepsCm = NumberParsingHelper.ParseNullableDouble(BicepText),
+                    ThighCm = NumberParsingHelper.ParseNullableDouble(ThighText),
+                    CalfCm = NumberParsingHelper.ParseNullableDouble(CalfText),
                     Notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim()
                 };
                 await _repo.AddAsync(m);
@@ -191,59 +198,54 @@ public partial class BodyMeasurementEditViewModel : ObservableObject, IQueryAttr
 
             if (_notificationService != null)
             {
-                _ = _notificationService.SyncScheduledRemindersAsync();
+                _notificationService.SyncScheduledRemindersAsync()
+                    .SafeFireAndForget(context: "BodyMeasurementEditViewModel.Save");
             }
 
-            await Shell.Current.GoToAsync("..");
+            await ShellUiHelper.SafeGoToAsync("..");
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[BodyMeasurementEditViewModel] SaveAsync error: {ex}");
             await Shell.Current.DisplayAlertAsync("Ошибка", "Не удалось сохранить замер: " + ex.Message, "OK");
         }
+        finally
+        {
+            _isBusy = false;
+        }
     }
 
     [RelayCommand]
     private async Task DeleteAsync()
     {
-        if (!IsEditing || MeasurementId <= 0) return;
-
-        bool confirmed = await Shell.Current.DisplayAlertAsync(
-            "Удаление замера", "Удалить этот замер?", "Удалить", "Отмена");
-
-        if (confirmed)
+        if (!IsEditing || MeasurementId <= 0 || _isBusy) return;
+        _isBusy = true;
+        try
         {
-            try
+            bool confirmed = await Shell.Current.DisplayAlertAsync(
+                "Удаление замера", "Удалить этот замер?", "Удалить", "Отмена");
+
+            if (confirmed)
             {
                 await _repo.DeleteAsync(MeasurementId);
                 await Shell.Current.GoToAsync("..");
             }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[BodyMeasurementEditViewModel] DeleteAsync error: {ex}");
-                await Shell.Current.DisplayAlertAsync("Ошибка", "Не удалось удалить замер: " + ex.Message, "OK");
-            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[BodyMeasurementEditViewModel] DeleteAsync error: {ex}");
+            await Shell.Current.DisplayAlertAsync("Ошибка", "Не удалось удалить замер: " + ex.Message, "OK");
+        }
+        finally
+        {
+            _isBusy = false;
         }
     }
 
     [RelayCommand]
-    private Task CancelAsync() => Shell.Current.GoToAsync("..");
-
-    private static double ParseDouble(string? text)
+    private Task CancelAsync()
     {
-        if (string.IsNullOrWhiteSpace(text)) return 0;
-        var normalized = text.Trim().Replace(',', '.');
-        return double.TryParse(normalized,
-            System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
-    }
-
-    private static double? ParseNullableDouble(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return null;
-        var normalized = text.Trim().Replace(',', '.');
-        return double.TryParse(normalized,
-            System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
+        if (_isBusy) return Task.CompletedTask;
+        return ShellUiHelper.SafeGoToAsync("..", context: "BodyMeasurementEditViewModel.Cancel");
     }
 }

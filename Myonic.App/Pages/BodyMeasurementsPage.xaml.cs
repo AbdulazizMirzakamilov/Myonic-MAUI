@@ -11,10 +11,11 @@ public partial class BodyMeasurementsPage : ContentPage
     {
         InitializeComponent();
         BindingContext = _vm = viewModel;
-        _vm.RequestChartRedraw += () =>
-        {
-            MainThread.BeginInvokeOnMainThread(() => ChartView?.Invalidate());
-        };
+    }
+
+    private void OnRequestChartRedraw()
+    {
+        MainThread.BeginInvokeOnMainThread(() => ChartView?.Invalidate());
     }
 
     protected override async void OnAppearing()
@@ -22,6 +23,10 @@ public partial class BodyMeasurementsPage : ContentPage
         base.OnAppearing();
         try
         {
+            _vm.RequestChartRedraw -= OnRequestChartRedraw;
+            _vm.RequestChartRedraw += OnRequestChartRedraw;
+            _vm.SubscribeThemeEvents();
+
             if (_vm.ActiveWorkoutTracker != null)
             {
                 await _vm.ActiveWorkoutTracker.RefreshAsync();
@@ -33,6 +38,23 @@ public partial class BodyMeasurementsPage : ContentPage
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[BodyMeasurementsPage] OnAppearing error: {ex}");
+        }
+    }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        _vm.RequestChartRedraw -= OnRequestChartRedraw;
+        _vm.UnsubscribeThemeEvents();
+        _vm.CancelPendingLoads();
+    }
+
+    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
+    {
+        base.OnNavigatedFrom(args);
+        if (Navigation?.NavigationStack is { } stack && !stack.Contains(this))
+        {
+            _vm.Dispose();
         }
     }
 }

@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Myonic.Core.Async;
+using Myonic.Core.Formatting;
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
 using Myonic.Drawables;
@@ -23,9 +25,16 @@ public record MeasurementListItem(
 
 public partial class BodyMeasurementsViewModel : ObservableObject, IHasActiveWorkoutTracker, IDisposable
 {
+    private const int PageSize = 25;
     private readonly IBodyMeasurementRepository _repo;
     private readonly IThemeService? _themeService;
     private readonly Action<bool>? _themeChangedHandler;
+    private readonly AsyncExecutionGate _navigationGate = new();
+    private readonly AsyncExecutionGate _actionGate = new();
+    private IReadOnlyList<BodyMeasurement> _allSourceMeasurements = [];
+    private int _loadedCount;
+    private int _loadRequestId;
+    private bool _isDisposed;
     public IActiveWorkoutTracker? ActiveWorkoutTracker { get; }
 
     public BodyMeasurementsViewModel(
@@ -41,12 +50,32 @@ public partial class BodyMeasurementsViewModel : ObservableObject, IHasActiveWor
         if (_themeService != null)
         {
             _themeChangedHandler = _ => MainThread.BeginInvokeOnMainThread(NotifyThemeChanged);
-            _themeService.ThemeChanged += _themeChangedHandler;
         }
+    }
+
+    public void SubscribeThemeEvents()
+    {
+        if (_isDisposed || _themeService == null || _themeChangedHandler == null) return;
+        _themeService.ThemeChanged -= _themeChangedHandler;
+        _themeService.ThemeChanged += _themeChangedHandler;
+    }
+
+    public void UnsubscribeThemeEvents()
+    {
+        if (_themeService != null && _themeChangedHandler != null)
+        {
+            _themeService.ThemeChanged -= _themeChangedHandler;
+        }
+    }
+
+    public void CancelPendingLoads()
+    {
+        Interlocked.Increment(ref _loadRequestId);
     }
 
     public void NotifyThemeChanged()
     {
+        if (_isDisposed) return;
         OnPropertyChanged(nameof(IsPeriod30));
         OnPropertyChanged(nameof(IsPeriod90));
         OnPropertyChanged(nameof(IsPeriod180));
@@ -56,10 +85,11 @@ public partial class BodyMeasurementsViewModel : ObservableObject, IHasActiveWor
 
     public void Dispose()
     {
-        if (_themeService != null && _themeChangedHandler != null)
-        {
-            _themeService.ThemeChanged -= _themeChangedHandler;
-        }
+        if (_isDisposed) return;
+        _isDisposed = true;
+        UnsubscribeThemeEvents();
+        CancelPendingLoads();
+        RequestChartRedraw = null;
     }
 
     public ObservableCollection<MeasurementListItem> Measurements { get; } = [];
@@ -70,6 +100,12 @@ public partial class BodyMeasurementsViewModel : ObservableObject, IHasActiveWor
 
     [ObservableProperty]
     private bool _isLoading;
+
+    [ObservableProperty]
+    private bool _hasLoadError;
+
+    [ObservableProperty]
+    private string _loadErrorMessage = string.Empty;
 
     [ObservableProperty]
     private bool _hasMeasurements;
@@ -124,18 +160,34 @@ public partial class BodyMeasurementsViewModel : ObservableObject, IHasActiveWor
             OnPropertyChanged(nameof(IsPeriod90));
             OnPropertyChanged(nameof(IsPeriod180));
             OnPropertyChanged(nameof(IsPeriodAll));
-            _ = LoadAsync();
+            LoadAsync().SafeFireAndForget(context: "BodyMeasurementsViewModel.SelectPeriod");
         }
     }
 
     [RelayCommand]
     public async Task LoadAsync()
     {
+        if (_isDisposed) return;
+
+        var requestId = Interlocked.Increment(ref _loadRequestId);
         IsLoading = true;
+        HasLoadError = false;
+        LoadErrorMessage = string.Empty;
         try
         {
             var days = PeriodDays;
-            var stats = await _repo.GetWeightTrendStatsAsync(days);
+            var fromDate = DateTime.Today.AddDays(-days);
+
+            var statsTask = _repo.GetWeightTrendStatsAsync(days);
+            var chartTask = _repo.GetWeightHistoryAsync(fromDate, 60);
+            var allTask = _repo.GetAllAsync(limit: 500);
+
+            await Task.WhenAll(statsTask, chartTask, allTask);
+            if (_isDisposed || requestId != _loadRequestId) return;
+
+            var stats = await statsTask;
+            var chartData = await chartTask;
+            var all = await allTask;
 
             if (stats.MeasurementsCount > 0)
             {
@@ -145,7 +197,7 @@ public partial class BodyMeasurementsViewModel : ObservableObject, IHasActiveWor
                 DeltaIsNegative = stats.DeltaKg < 0;
                 DeltaIsPositive = stats.DeltaKg > 0;
                 MinMaxText = $"{stats.MinWeight:F1} – {stats.MaxWeight:F1} кг";
-                MeasurementsCountText = $"{stats.MeasurementsCount} {Pluralize(stats.MeasurementsCount, "замер", "замера", "замеров")}";
+                MeasurementsCountText = RussianPluralHelper.Measurements(stats.MeasurementsCount);
             }
             else
             {
@@ -157,95 +209,127 @@ public partial class BodyMeasurementsViewModel : ObservableObject, IHasActiveWor
                 MeasurementsCountText = "0 замеров";
             }
 
-            // Load chart data
-            var fromDate = DateTime.Today.AddDays(-days);
-            var chartData = await _repo.GetWeightHistoryAsync(fromDate, 60);
-            Drawable.DataPoints = chartData
-                .Where(m => m.WeightKg > 0)
-                .Select(m => new WeightDataPoint(m.Date, m.WeightKg))
-                .ToList();
-
-            // Load list
-            var all = await _repo.GetAllAsync(limit: 100);
-            Measurements.Clear();
-            BodyMeasurement? prev = null;
-            // Show newest first; compute delta from the entry immediately before it chronologically
-            for (int i = 0; i < all.Count; i++)
+            var chartPoints = new List<WeightDataPoint>(chartData.Count);
+            foreach (var m in chartData)
             {
-                var m = all[i];
-                // all is descending by date, so previous chronologically is all[i+1]
-                prev = i + 1 < all.Count ? all[i + 1] : null;
-
-                string? deltaText = null;
-                bool deltaNeg = false, deltaPos = false;
-                if (prev != null && m.WeightKg > 0 && prev.WeightKg > 0)
+                if (m.WeightKg > 0)
                 {
-                    var d = Math.Round(m.WeightKg - prev.WeightKg, 1);
-                    if (d != 0)
-                    {
-                        var s = d > 0 ? "+" : "";
-                        deltaText = $"{s}{d:F1} кг";
-                        deltaNeg = d < 0;
-                        deltaPos = d > 0;
-                    }
+                    chartPoints.Add(new WeightDataPoint(m.Date, m.WeightKg));
                 }
-
-                Measurements.Add(new MeasurementListItem(
-                    m.Id,
-                    m.Date.ToString("dd.MM.yyyy"),
-                    $"{m.WeightKg:F1} кг",
-                    deltaText,
-                    deltaNeg,
-                    deltaPos,
-                    m.BodyFatPercentage.HasValue,
-                    m.BodyFatPercentage.HasValue ? $"{m.BodyFatPercentage.Value:F1}% жира" : null,
-                    !string.IsNullOrWhiteSpace(m.Notes),
-                    m.Notes));
             }
+            Drawable.DataPoints = chartPoints;
 
-            HasMeasurements = Measurements.Count > 0;
+            _allSourceMeasurements = all;
+            _loadedCount = 0;
+            Measurements.Clear();
+            LoadMoreMeasurements();
+
+            HasMeasurements = _allSourceMeasurements.Count > 0;
             HasNoMeasurements = !HasMeasurements;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (requestId == _loadRequestId && !_isDisposed)
+            {
+                System.Diagnostics.Debug.WriteLine($"[BodyMeasurementsViewModel] LoadAsync error: {ex}");
+                HasLoadError = true;
+                LoadErrorMessage = ShellUiHelper.FormatLoadErrorMessage(ex, "Не удалось загрузить замеры тела.");
+            }
         }
         finally
         {
-            IsLoading = false;
-            RequestChartRedraw?.Invoke();
+            if (requestId == _loadRequestId)
+            {
+                IsLoading = false;
+                if (!_isDisposed)
+                {
+                    RequestChartRedraw?.Invoke();
+                }
+            }
         }
+    }
+
+    [RelayCommand]
+    public void LoadMoreMeasurements()
+    {
+        if (_loadedCount >= _allSourceMeasurements.Count) return;
+
+        int end = Math.Min(_loadedCount + PageSize, _allSourceMeasurements.Count);
+        for (int i = _loadedCount; i < end; i++)
+        {
+            var m = _allSourceMeasurements[i];
+            var prev = i + 1 < _allSourceMeasurements.Count ? _allSourceMeasurements[i + 1] : null;
+
+            string? deltaText = null;
+            bool deltaNeg = false, deltaPos = false;
+            if (prev != null && m.WeightKg > 0 && prev.WeightKg > 0)
+            {
+                var d = Math.Round(m.WeightKg - prev.WeightKg, 1);
+                if (d != 0)
+                {
+                    var s = d > 0 ? "+" : "";
+                    deltaText = $"{s}{d:F1} кг";
+                    deltaNeg = d < 0;
+                    deltaPos = d > 0;
+                }
+            }
+
+            Measurements.Add(new MeasurementListItem(
+                m.Id,
+                m.Date.ToString("dd.MM.yyyy"),
+                $"{m.WeightKg:F1} кг",
+                deltaText,
+                deltaNeg,
+                deltaPos,
+                m.BodyFatPercentage.HasValue,
+                m.BodyFatPercentage.HasValue ? $"{m.BodyFatPercentage.Value:F1}% жира" : null,
+                !string.IsNullOrWhiteSpace(m.Notes),
+                m.Notes));
+        }
+        _loadedCount = end;
     }
 
     [RelayCommand]
     private Task AddAsync() =>
-        Shell.Current.GoToAsync(nameof(BodyMeasurementEditPage));
+        ShellUiHelper.SafeGoToAsync(nameof(BodyMeasurementEditPage), gate: _navigationGate, context: "BodyMeasurementsViewModel.Add");
 
     [RelayCommand]
-    private Task EditAsync(MeasurementListItem item) =>
-        Shell.Current.GoToAsync($"{nameof(BodyMeasurementEditPage)}?id={item.Id}");
-
-    [RelayCommand]
-    private async Task DeleteAsync(MeasurementListItem item)
+    private Task EditAsync(MeasurementListItem? item)
     {
-        bool confirmed = await Shell.Current.DisplayAlertAsync(
-            "Удаление замера",
-            $"Удалить замер от {item.DateText}?",
-            "Удалить", "Отмена");
-
-        if (confirmed)
-        {
-            await _repo.DeleteAsync(item.Id);
-            await LoadAsync();
-        }
+        if (item == null) return Task.CompletedTask;
+        return ShellUiHelper.SafeGoToAsync(
+            $"{nameof(BodyMeasurementEditPage)}?id={item.Id}",
+            gate: _navigationGate,
+            context: "BodyMeasurementsViewModel.Edit");
     }
 
-    private static string Pluralize(int count, string one, string few, string many)
+    [RelayCommand]
+    private Task DeleteAsync(MeasurementListItem? item)
     {
-        var abs = Math.Abs(count) % 100;
-        if (abs >= 11 && abs <= 19) return many;
-        var last = abs % 10;
-        return last switch
+        if (item == null) return Task.CompletedTask;
+
+        return _actionGate.TryRunAsync(async () =>
         {
-            1 => one,
-            >= 2 and <= 4 => few,
-            _ => many
-        };
+            try
+            {
+                bool confirmed = await ShellUiHelper.SafeDisplayConfirmAsync(
+                    "Удаление замера",
+                    $"Удалить замер от {item.DateText}?",
+                    "Удалить", "Отмена");
+
+                if (!confirmed) return;
+
+                await _repo.DeleteAsync(item.Id);
+                await LoadAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[BodyMeasurementsViewModel] DeleteAsync error: {ex}");
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось удалить замер: {ex.Message}");
+            }
+        });
     }
 }

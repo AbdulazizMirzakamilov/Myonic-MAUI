@@ -22,8 +22,13 @@
           Padding="{OnIdiom Phone='16,12,16,20', Desktop='28,20,28,30'}"
           RowSpacing="10">
 
-        <!-- 0. Active Workout Banner -->
-        <views:ActiveWorkoutBannerView Grid.Row="0" />
+        <!-- 0. Active Workout & Error Banners -->
+        <VerticalStackLayout Grid.Row="0" Spacing="8">
+            <views:ActiveWorkoutBannerView />
+            <views:LoadErrorBannerView HasError="{Binding HasLoadError}"
+                                       ErrorMessage="{Binding LoadErrorMessage}"
+                                       RetryCommand="{Binding LoadCommand}" />
+        </VerticalStackLayout>
 
         <!-- 1. Header with Title and Add Button -->
         <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalOptions="Center">
@@ -236,15 +241,16 @@
                                        TextColor="{DynamicResource KineticText}"
                                        FontSize="15"
                                        FontAttributes="Bold"
-                                       LineBreakMode="TailTruncation" />
+                                       LineBreakMode="WordWrap" />
 
-                                <HorizontalStackLayout Spacing="6" VerticalOptions="Center">
+                                <FlexLayout Wrap="Wrap" Direction="Row" AlignItems="Center" JustifyContent="Start">
                                     <!-- Muscle Group Badge -->
                                     <Border BackgroundColor="{DynamicResource KineticWell}"
                                             Stroke="{DynamicResource KineticBorderSubtleBrush}"
                                             StrokeThickness="1"
                                             StrokeShape="RoundRectangle 6"
                                             Padding="6,2"
+                                            Margin="0,0,6,4"
                                             IsVisible="{Binding HasMuscleGroup}">
                                         <Label Text="{Binding MuscleGroupText}"
                                                TextColor="{DynamicResource KineticIceBlue}"
@@ -258,6 +264,7 @@
                                             StrokeThickness="1"
                                             StrokeShape="RoundRectangle 6"
                                             Padding="6,2"
+                                            Margin="0,0,6,4"
                                             IsVisible="{Binding HasNoMuscleGroup}">
                                         <Label Text="Без группы"
                                                TextColor="{DynamicResource KineticTextMuted}"
@@ -269,13 +276,14 @@
                                             Stroke="{DynamicResource KineticBorderSubtleBrush}"
                                             StrokeThickness="1"
                                             StrokeShape="RoundRectangle 6"
-                                            Padding="6,2">
+                                            Padding="6,2"
+                                            Margin="0,0,0,4">
                                         <Label Text="{Binding TypeText}"
                                                TextColor="{DynamicResource KineticVolt}"
                                                FontSize="10"
                                                FontAttributes="Bold" />
                                     </Border>
-                                </HorizontalStackLayout>
+                                </FlexLayout>
                             </VerticalStackLayout>
                         </Grid>
                     </Border>

@@ -4,6 +4,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using Myonic.Core.Async;
 using Myonic.Core.Calendar;
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
@@ -139,8 +140,10 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
     private readonly IWorkoutScheduleRepository _scheduleRepo;
     private readonly IThemeService _themeService;
     private readonly Action<bool> _themeChangedHandler;
+    private readonly AsyncExecutionGate _navigationGate = new();
     private bool _isDisposed;
     private bool _isStartingWorkout;
+    private bool _isRescheduling;
 
     private static readonly CultureInfo RussianCulture = new("ru-RU");
 
@@ -166,6 +169,12 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
 
     [ObservableProperty]
     private bool _isLoading;
+
+    [ObservableProperty]
+    private bool _hasLoadError;
+
+    [ObservableProperty]
+    private string _loadErrorMessage = string.Empty;
 
     [ObservableProperty]
     private bool _hasWorkouts;
@@ -286,8 +295,7 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
     {
         if (_isDisposed) return;
         _isDisposed = true;
-        _preloadCts?.Cancel();
-        _preloadCts?.Dispose();
+        CancelPreload();
         WeakReferenceMessenger.Default.UnregisterAll(this);
         UnsubscribeThemeEvents();
     }
@@ -325,16 +333,35 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
     }
 
     private readonly ConcurrentDictionary<DateTime, CalendarDayIndicators> _indicatorsCache = new();
+    private readonly object _preloadLock = new();
     private DateTime _cachedForToday = DateTime.Today;
     private CancellationTokenSource? _preloadCts;
     private int _cacheEpoch;
     private int _refreshCalendarRequestId;
     private int _loadWorkoutsRequestId;
 
+    public void CancelPreload()
+    {
+        lock (_preloadLock)
+        {
+            if (_preloadCts != null)
+            {
+                try
+                {
+                    _preloadCts.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+                _preloadCts = null;
+            }
+        }
+    }
+
     public void InvalidateCalendarCache()
     {
         Interlocked.Increment(ref _cacheEpoch);
-        _preloadCts?.Cancel();
+        CancelPreload();
         _indicatorsCache.Clear();
     }
 
@@ -344,6 +371,8 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
         var requestId = Interlocked.Increment(ref _refreshCalendarRequestId);
 
         IsLoading = true;
+        HasLoadError = false;
+        LoadErrorMessage = string.Empty;
         try
         {
             await ActiveWorkoutTracker.RefreshAsync();
@@ -406,6 +435,11 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
 
             if (cacheEpoch == Volatile.Read(ref _cacheEpoch))
             {
+                if (_indicatorsCache.Count > 500)
+                {
+                    _indicatorsCache.Clear();
+                }
+
                 foreach (var kvp in indicators)
                 {
                     _indicatorsCache[kvp.Key] = kvp.Value;
@@ -418,6 +452,18 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
             TriggerPreloadAdjacentMonths(current);
 
             await LoadWorkoutsForSelectedDateAsync();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (requestId == _refreshCalendarRequestId && !_isDisposed)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ScheduleViewModel] RefreshCalendarAsync error: {ex}");
+                HasLoadError = true;
+                LoadErrorMessage = ShellUiHelper.FormatLoadErrorMessage(ex, "Не удалось загрузить расписание.");
+            }
         }
         finally
         {
@@ -482,16 +528,42 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
 
     private void TriggerPreloadAdjacentMonths(DateTime centerDate)
     {
-        _preloadCts?.Cancel();
-        _preloadCts?.Dispose();
-        _preloadCts = new CancellationTokenSource();
-        var token = _preloadCts.Token;
-        var cacheEpoch = Volatile.Read(ref _cacheEpoch);
+        if (_isDisposed) return;
 
-        _ = Task.Run(async () =>
+        var cts = new CancellationTokenSource();
+        CancellationTokenSource? oldCts;
+        lock (_preloadLock)
+        {
+            if (_isDisposed)
+            {
+                cts.Dispose();
+                return;
+            }
+
+            oldCts = _preloadCts;
+            _preloadCts = cts;
+        }
+
+        if (oldCts != null)
         {
             try
             {
+                oldCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        var token = cts.Token;
+        var cacheEpoch = Volatile.Read(ref _cacheEpoch);
+
+        Task.Run(async () =>
+        {
+            try
+            {
+                if (token.IsCancellationRequested || _isDisposed) return;
+
                 // Range covering center - 1 month to center + 1 month
                 var prevMonth = centerDate.AddMonths(-1);
                 var nextMonth = centerDate.AddMonths(1);
@@ -501,7 +573,12 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
                 var end = lastOfNext.AddDays(7);
 
                 var adjacentIndicators = await _calendarService.GetIndicatorsForRangeAsync(start, end);
-                if (token.IsCancellationRequested || cacheEpoch != Volatile.Read(ref _cacheEpoch)) return;
+                if (token.IsCancellationRequested || _isDisposed || cacheEpoch != Volatile.Read(ref _cacheEpoch)) return;
+
+                if (_indicatorsCache.Count > 500)
+                {
+                    _indicatorsCache.Clear();
+                }
 
                 foreach (var kvp in adjacentIndicators)
                 {
@@ -513,7 +590,18 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
             {
                 System.Diagnostics.Debug.WriteLine($"[ScheduleViewModel] Preload adjacent months failed: {ex.Message}");
             }
-        }, token);
+            finally
+            {
+                lock (_preloadLock)
+                {
+                    if (ReferenceEquals(_preloadCts, cts))
+                    {
+                        _preloadCts = null;
+                    }
+                }
+                cts.Dispose();
+            }
+        }, token).SafeFireAndForget(context: "ScheduleViewModel.PreloadAdjacentMonths");
     }
 
     private void UpdateDayItem(
@@ -620,17 +708,34 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
         var targetDate = SelectedDate.Date;
         var requestId = Interlocked.Increment(ref _loadWorkoutsRequestId);
 
-        var items = await _calendarService.GetWorkoutsForDateAsync(targetDate);
-        if (requestId != _loadWorkoutsRequestId) return;
-
-        Workouts.Clear();
-        foreach (var item in items)
+        try
         {
-            Workouts.Add(item);
-        }
+            var items = await _calendarService.GetWorkoutsForDateAsync(targetDate);
+            if (requestId != _loadWorkoutsRequestId) return;
 
-        HasWorkouts = Workouts.Count > 0;
-        IsRestDay = !HasWorkouts;
+            Workouts.Clear();
+            foreach (var item in items)
+            {
+                Workouts.Add(item);
+            }
+
+            HasWorkouts = Workouts.Count > 0;
+            IsRestDay = !HasWorkouts;
+            HasLoadError = false;
+            LoadErrorMessage = string.Empty;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (requestId == _loadWorkoutsRequestId && !_isDisposed)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ScheduleViewModel] LoadWorkoutsForSelectedDateAsync error: {ex}");
+                HasLoadError = true;
+                LoadErrorMessage = ShellUiHelper.FormatLoadErrorMessage(ex, "Не удалось загрузить тренировки выбранного дня.");
+            }
+        }
     }
 
     [RelayCommand]
@@ -698,10 +803,13 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
     }
 
     [RelayCommand]
-    public async Task OpenWorkoutDetailAsync(CalendarWorkoutItem? item)
+    public Task OpenWorkoutDetailAsync(CalendarWorkoutItem? item)
     {
-        if (item == null || !item.SessionId.HasValue) return;
-        await Shell.Current.GoToAsync($"{nameof(WorkoutSessionDetailPage)}?sessionId={item.SessionId.Value}");
+        if (item == null || !item.SessionId.HasValue) return Task.CompletedTask;
+        return ShellUiHelper.SafeGoToAsync(
+            $"{nameof(WorkoutSessionDetailPage)}?sessionId={item.SessionId.Value}",
+            gate: _navigationGate,
+            context: "ScheduleViewModel.OpenWorkoutDetail");
     }
 
     [RelayCommand]
@@ -712,29 +820,41 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
         _isStartingWorkout = true;
         try
         {
-            // Check if there's already an active session
-            var active = await _sessionRepo.GetActiveSessionSummaryAsync();
-            if (active != null)
-            {
-                var proceed = await Shell.Current.DisplayAlertAsync(
-                    "Тренировка уже идет",
-                    $"Сейчас активна тренировка «{active.Title}». Открыть её?",
-                    "Открыть", "Отмена");
-                if (proceed)
-                {
-                    await Shell.Current.GoToAsync($"{nameof(ActiveWorkoutPage)}?sessionId={active.Id}");
-                }
-                return;
-            }
-
-            var sessionId = await _sessionRepo.StartSessionFromProgramWorkoutAsync(workout.ProgramWorkoutId.Value, workout.ScheduledWorkoutId);
-            ActiveWorkoutTracker.NotifySessionStarted(sessionId, workout.Title);
-            await Shell.Current.GoToAsync($"{nameof(ActiveWorkoutPage)}?sessionId={sessionId}");
+            await StartPlannedWorkoutCoreAsync(workout);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ScheduleViewModel] StartPlannedWorkoutAsync error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось начать тренировку: {ex.Message}");
         }
         finally
         {
             _isStartingWorkout = false;
         }
+    }
+
+    private async Task StartPlannedWorkoutCoreAsync(CalendarWorkoutItem workout)
+    {
+        if (!workout.ProgramWorkoutId.HasValue) return;
+
+        // Check if there's already an active session
+        var active = await _sessionRepo.GetActiveSessionSummaryAsync();
+        if (active != null)
+        {
+            var proceed = await ShellUiHelper.SafeDisplayConfirmAsync(
+                "Тренировка уже идет",
+                $"Сейчас активна тренировка «{active.Title}». Открыть её?",
+                "Открыть", "Отмена");
+            if (proceed)
+            {
+                await ShellUiHelper.SafeGoToAsync($"{nameof(ActiveWorkoutPage)}?sessionId={active.Id}");
+            }
+            return;
+        }
+
+        var sessionId = await _sessionRepo.StartSessionFromProgramWorkoutAsync(workout.ProgramWorkoutId.Value, workout.ScheduledWorkoutId);
+        ActiveWorkoutTracker.NotifySessionStarted(sessionId, workout.Title);
+        await ShellUiHelper.SafeGoToAsync($"{nameof(ActiveWorkoutPage)}?sessionId={sessionId}");
     }
 
     private CalendarWorkoutItem? _pendingRescheduleWorkout;
@@ -772,96 +892,126 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
     [RelayCommand]
     public async Task RescheduleWorkoutAsync(CalendarWorkoutItem? workout)
     {
-        if (workout == null || !workout.ProgramWorkoutId.HasValue || !workout.ScheduledDate.HasValue)
+        if (_isRescheduling || workout == null || !workout.ProgramWorkoutId.HasValue || !workout.ScheduledDate.HasValue)
             return;
 
-        var currentScheduled = workout.ScheduledDate.Value.Date;
-        var tomorrow = DateTime.Today.AddDays(1);
-        var dayAfterTomorrow = DateTime.Today.AddDays(2);
-        var nextWeek = currentScheduled.AddDays(7);
-
-        var optTomorrow = $"Завтра ({tomorrow:d MMMM})";
-        var optDayAfter = $"Через 2 дня ({dayAfterTomorrow:d MMMM})";
-        var optNextWeek = $"Через неделю ({nextWeek:d MMMM})";
-        const string optCustom = "Выбрать точную дату...";
-
-        var choice = await Shell.Current.DisplayActionSheetAsync(
-            $"Перенести «{workout.Title}»",
-            "Отмена",
-            null,
-            optTomorrow,
-            optDayAfter,
-            optNextWeek,
-            optCustom);
-
-        if (string.IsNullOrEmpty(choice) || choice == "Отмена")
-            return;
-
-        if (choice == optTomorrow)
+        _isRescheduling = true;
+        try
         {
-            await ExecuteRescheduleAsync(workout, tomorrow);
+            var currentScheduled = workout.ScheduledDate.Value.Date;
+            var tomorrow = DateTime.Today.AddDays(1);
+            var dayAfterTomorrow = DateTime.Today.AddDays(2);
+            var nextWeek = currentScheduled.AddDays(7);
+
+            var optTomorrow = $"Завтра ({tomorrow:d MMMM})";
+            var optDayAfter = $"Через 2 дня ({dayAfterTomorrow:d MMMM})";
+            var optNextWeek = $"Через неделю ({nextWeek:d MMMM})";
+            const string optCustom = "Выбрать точную дату...";
+
+            var choice = await ShellUiHelper.SafeDisplayActionSheetAsync(
+                $"Перенести «{workout.Title}»",
+                "Отмена",
+                null,
+                optTomorrow,
+                optDayAfter,
+                optNextWeek,
+                optCustom);
+
+            if (string.IsNullOrEmpty(choice) || choice == "Отмена")
+                return;
+
+            if (choice == optTomorrow)
+            {
+                await ExecuteRescheduleLockedAsync(workout, tomorrow);
+            }
+            else if (choice == optDayAfter)
+            {
+                await ExecuteRescheduleLockedAsync(workout, dayAfterTomorrow);
+            }
+            else if (choice == optNextWeek)
+            {
+                await ExecuteRescheduleLockedAsync(workout, nextWeek);
+            }
+            else if (choice == optCustom)
+            {
+                _pendingRescheduleWorkout = workout;
+                RescheduleWorkoutTitle = workout.Title;
+                RescheduleTargetDate = currentScheduled;
+                IsRescheduleDatePickerVisible = true;
+            }
         }
-        else if (choice == optDayAfter)
+        finally
         {
-            await ExecuteRescheduleAsync(workout, dayAfterTomorrow);
-        }
-        else if (choice == optNextWeek)
-        {
-            await ExecuteRescheduleAsync(workout, nextWeek);
-        }
-        else if (choice == optCustom)
-        {
-            _pendingRescheduleWorkout = workout;
-            RescheduleWorkoutTitle = workout.Title;
-            RescheduleTargetDate = currentScheduled;
-            IsRescheduleDatePickerVisible = true;
+            _isRescheduling = false;
         }
     }
 
     public async Task ExecuteRescheduleAsync(CalendarWorkoutItem workout, DateTime newDate)
     {
+        if (_isRescheduling || !workout.ProgramWorkoutId.HasValue || !workout.ScheduledDate.HasValue) return;
+
+        _isRescheduling = true;
+        try
+        {
+            await ExecuteRescheduleLockedAsync(workout, newDate);
+        }
+        finally
+        {
+            _isRescheduling = false;
+        }
+    }
+
+    private async Task ExecuteRescheduleLockedAsync(CalendarWorkoutItem workout, DateTime newDate)
+    {
         if (!workout.ProgramWorkoutId.HasValue || !workout.ScheduledDate.HasValue) return;
 
-        var origDate = workout.ScheduledDate.Value.Date;
-        var targetDate = newDate.Date;
-
-        if (targetDate == origDate)
+        try
         {
-            await Shell.Current.DisplayAlertAsync("Та же дата", "Тренировка уже запланирована на эту дату.", "OK");
-            return;
-        }
+            var origDate = workout.ScheduledDate.Value.Date;
+            var targetDate = newDate.Date;
 
-        if (targetDate < DateTime.Today)
+            if (targetDate == origDate)
+            {
+                await ShellUiHelper.SafeDisplayAlertAsync("Та же дата", "Тренировка уже запланирована на эту дату.");
+                return;
+            }
+
+            if (targetDate < DateTime.Today)
+            {
+                var confirmPast = await ShellUiHelper.SafeDisplayConfirmAsync(
+                    "Прошедшая дата",
+                    $"Вы выбрали прошедшую дату ({targetDate:d MMMM yyyy}). Тренировка будет отмечена как пропущенная. Перенести?",
+                    "Да, перенести",
+                    "Отмена");
+                if (!confirmPast) return;
+            }
+
+            var existingOnDate = await _calendarService.GetWorkoutsForDateAsync(targetDate);
+            if (existingOnDate.Count > 0)
+            {
+                var confirmOccupied = await ShellUiHelper.SafeDisplayConfirmAsync(
+                    "Дата уже занята",
+                    $"На {targetDate:d MMMM yyyy} уже есть тренировка «{existingOnDate[0].Title}». Всё равно перенести?",
+                    "Перенести",
+                    "Отмена");
+                if (!confirmOccupied) return;
+            }
+
+            await _scheduleRepo.RescheduleWorkoutAsync(workout.ProgramWorkoutId.Value, origDate, targetDate);
+            SelectedDate = targetDate;
+            CurrentPeriodDate = targetDate;
+            InvalidateCalendarCache();
+            await RefreshCalendarAsync();
+
+            await ShellUiHelper.SafeDisplayAlertAsync(
+                "Тренировка перенесена",
+                $"«{workout.Title}» перенесена на {targetDate:d MMMM yyyy}.");
+        }
+        catch (Exception ex)
         {
-            var confirmPast = await Shell.Current.DisplayAlertAsync(
-                "Прошедшая дата",
-                $"Вы выбрали прошедшую дату ({targetDate:d MMMM yyyy}). Тренировка будет отмечена как пропущенная. Перенести?",
-                "Да, перенести",
-                "Отмена");
-            if (!confirmPast) return;
+            System.Diagnostics.Debug.WriteLine($"[ScheduleViewModel] ExecuteRescheduleAsync error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось перенести тренировку: {ex.Message}");
         }
-
-        var existingOnDate = await _calendarService.GetWorkoutsForDateAsync(targetDate);
-        if (existingOnDate.Count > 0)
-        {
-            var confirmOccupied = await Shell.Current.DisplayAlertAsync(
-                "Дата уже занята",
-                $"На {targetDate:d MMMM yyyy} уже есть тренировка «{existingOnDate[0].Title}». Всё равно перенести?",
-                "Перенести",
-                "Отмена");
-            if (!confirmOccupied) return;
-        }
-
-        await _scheduleRepo.RescheduleWorkoutAsync(workout.ProgramWorkoutId.Value, origDate, targetDate);
-        SelectedDate = targetDate;
-        CurrentPeriodDate = targetDate;
-        InvalidateCalendarCache();
-        await RefreshCalendarAsync();
-
-        await Shell.Current.DisplayAlertAsync(
-            "Тренировка перенесена",
-            $"«{workout.Title}» перенесена на {targetDate:d MMMM yyyy}.",
-            "OK");
     }
 
     [RelayCommand]
@@ -875,18 +1025,18 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
             var active = await _sessionRepo.GetActiveSessionSummaryAsync();
             if (active != null)
             {
-                var proceed = await Shell.Current.DisplayAlertAsync(
+                var proceed = await ShellUiHelper.SafeDisplayConfirmAsync(
                     "Тренировка уже идет",
                     $"Сейчас активна тренировка «{active.Title}». Открыть её?",
                     "Открыть", "Отмена");
                 if (proceed)
                 {
-                    await Shell.Current.GoToAsync($"{nameof(ActiveWorkoutPage)}?sessionId={active.Id}");
+                    await ShellUiHelper.SafeGoToAsync($"{nameof(ActiveWorkoutPage)}?sessionId={active.Id}");
                 }
                 return;
             }
 
-            var name = await Shell.Current.DisplayPromptAsync(
+            var name = await ShellUiHelper.SafeDisplayPromptAsync(
                 "Свободная тренировка",
                 "Введите название тренировки (или оставьте по умолчанию):",
                 "Начать", "Отмена",
@@ -898,7 +1048,12 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
             var title = string.IsNullOrWhiteSpace(name) ? "Свободная тренировка" : name.Trim();
             var sessionId = await _sessionRepo.StartEmptySessionAsync(title);
             ActiveWorkoutTracker.NotifySessionStarted(sessionId, title);
-            await Shell.Current.GoToAsync($"{nameof(ActiveWorkoutPage)}?sessionId={sessionId}");
+            await ShellUiHelper.SafeGoToAsync($"{nameof(ActiveWorkoutPage)}?sessionId={sessionId}");
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ScheduleViewModel] StartFreeWorkoutAsync error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось начать тренировку: {ex.Message}");
         }
         finally
         {
@@ -909,32 +1064,47 @@ public partial class ScheduleViewModel : ObservableObject, IHasActiveWorkoutTrac
     [RelayCommand]
     public async Task ChooseProgramWorkoutAsync()
     {
-        var allWorkouts = await _scheduleRepo.GetAllAvailableProgramWorkoutsAsync();
-        if (allWorkouts.Count == 0)
+        if (_isStartingWorkout) return;
+
+        _isStartingWorkout = true;
+        try
         {
-            await Shell.Current.DisplayAlertAsync("Программы не найдены", "Сначала создайте программу тренировок во вкладке «Программы».", "OK");
-            return;
-        }
-
-        var titles = allWorkouts.Select(w => $"{w.ProgramName} – {w.WorkoutName}").ToArray();
-        var selectedTitle = await Shell.Current.DisplayActionSheetAsync(
-            "Выберите тренировку для старта",
-            "Отмена",
-            null,
-            titles);
-
-        if (selectedTitle == null || selectedTitle == "Отмена")
-            return;
-
-        var chosen = allWorkouts.FirstOrDefault(w => $"{w.ProgramName} – {w.WorkoutName}" == selectedTitle);
-        if (chosen != null)
-        {
-            var item = new CalendarWorkoutItem
+            var allWorkouts = await _scheduleRepo.GetAllAvailableProgramWorkoutsAsync();
+            if (allWorkouts.Count == 0)
             {
-                ProgramWorkoutId = chosen.ProgramWorkoutId,
-                Title = chosen.WorkoutName
-            };
-            await StartPlannedWorkoutAsync(item);
+                await ShellUiHelper.SafeDisplayAlertAsync("Программы не найдены", "Сначала создайте программу тренировок во вкладке «Программы».");
+                return;
+            }
+
+            var titles = allWorkouts.Select(w => $"{w.ProgramName} – {w.WorkoutName}").ToArray();
+            var selectedTitle = await ShellUiHelper.SafeDisplayActionSheetAsync(
+                "Выберите тренировку для старта",
+                "Отмена",
+                null,
+                titles);
+
+            if (selectedTitle == null || selectedTitle == "Отмена")
+                return;
+
+            var chosen = allWorkouts.FirstOrDefault(w => $"{w.ProgramName} – {w.WorkoutName}" == selectedTitle);
+            if (chosen != null)
+            {
+                var item = new CalendarWorkoutItem
+                {
+                    ProgramWorkoutId = chosen.ProgramWorkoutId,
+                    Title = chosen.WorkoutName
+                };
+                await StartPlannedWorkoutCoreAsync(item);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ScheduleViewModel] ChooseProgramWorkoutAsync error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось выбрать тренировку: {ex.Message}");
+        }
+        finally
+        {
+            _isStartingWorkout = false;
         }
     }
 }

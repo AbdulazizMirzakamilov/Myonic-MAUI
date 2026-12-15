@@ -25,4 +25,13 @@ public partial class ExercisePickerPage : ContentPage
             System.Diagnostics.Debug.WriteLine($"[ExercisePickerPage] OnAppearing error: {ex}");
         }
     }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        if (!_vm.IsClosing)
+        {
+            _vm.ClearCallbacks();
+        }
+    }
 }

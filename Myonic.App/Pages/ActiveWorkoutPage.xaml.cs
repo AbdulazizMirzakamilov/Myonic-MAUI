@@ -24,4 +24,13 @@ public partial class ActiveWorkoutPage : ContentPage
         base.OnDisappearing();
         _vm.StopTimer();
     }
+
+    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
+    {
+        base.OnNavigatedFrom(args);
+        if (Navigation?.NavigationStack is { } stack && !stack.Contains(this))
+        {
+            _vm.Dispose();
+        }
+    }
 }

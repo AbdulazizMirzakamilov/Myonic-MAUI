@@ -1,5 +1,8 @@
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Myonic.Core.Async;
+using Myonic.Core.Formatting;
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
 using Myonic.Pages;
@@ -9,11 +12,13 @@ namespace Myonic.ViewModels;
 
 public partial class ProfileViewModel : ObservableObject, IHasActiveWorkoutTracker
 {
+    private static readonly CultureInfo RussianCulture = new("ru-RU");
     private readonly IWorkoutSessionRepository _sessionRepo;
     private readonly IPersonalRecordRepository _prRepo;
     private readonly ITrainingProgramRepository _programRepo;
     private readonly IBodyMeasurementRepository? _bodyMeasurementRepo;
     private readonly IGoalRepository? _goalRepo;
+    private readonly AsyncExecutionGate _navigationGate = new();
 
     public IActiveWorkoutTracker ActiveWorkoutTracker { get; }
 
@@ -82,18 +87,35 @@ public partial class ProfileViewModel : ObservableObject, IHasActiveWorkoutTrack
     [ObservableProperty]
     private bool _isLoading;
 
+    [ObservableProperty]
+    private bool _hasLoadError;
+
+    [ObservableProperty]
+    private string _loadErrorMessage = string.Empty;
+
     [RelayCommand]
     public async Task LoadAsync()
     {
-        await ActiveWorkoutTracker.RefreshAsync();
         IsLoading = true;
+        HasLoadError = false;
+        LoadErrorMessage = string.Empty;
         try
         {
+            await ActiveWorkoutTracker.RefreshAsync();
             var completedCountTask = _sessionRepo.GetCompletedSessionsCountAsync();
             var prsCountTask = _prRepo.GetCountAsync();
             var programsCountTask = _programRepo.GetCountAsync();
+            var latestMeasurementTask = _bodyMeasurementRepo?.GetLatestAsync() ?? Task.FromResult<BodyMeasurement?>(null);
+            var trendStatsTask = _bodyMeasurementRepo?.GetWeightTrendStatsAsync(30) ?? Task.FromResult(new WeightTrendStats(0, 0, 0, 0, 0, 0));
+            var allGoalsTask = _goalRepo?.GetAllGoalsAsync() ?? Task.FromResult<IReadOnlyList<Goal>>([]);
 
-            await Task.WhenAll(completedCountTask, prsCountTask, programsCountTask);
+            await Task.WhenAll(
+                completedCountTask,
+                prsCountTask,
+                programsCountTask,
+                latestMeasurementTask,
+                trendStatsTask,
+                allGoalsTask);
 
             CompletedWorkoutsCount = await completedCountTask;
             PersonalRecordsCount = await prsCountTask;
@@ -101,23 +123,15 @@ public partial class ProfileViewModel : ObservableObject, IHasActiveWorkoutTrack
 
             if (_bodyMeasurementRepo != null)
             {
-                var latest = await _bodyMeasurementRepo.GetLatestAsync();
+                var latest = await latestMeasurementTask;
                 if (latest != null && latest.WeightKg > 0)
                 {
                     HasWeightData = true;
                     LatestWeightText = $"{latest.WeightKg:F1} кг";
-                    WeightDateText = latest.Date.ToString("d MMMM", new System.Globalization.CultureInfo("ru-RU"));
+                    WeightDateText = latest.Date.ToString("d MMMM", RussianCulture);
 
-                    var trend = await _bodyMeasurementRepo.GetWeightTrendStatsAsync(30);
-                    if (trend.MeasurementsCount > 1)
-                    {
-                        var s = trend.DeltaKg >= 0 ? "+" : "";
-                        WeightDeltaText = $"{s}{trend.DeltaKg:F1} кг (30 дн)";
-                    }
-                    else
-                    {
-                        WeightDeltaText = null;
-                    }
+                    var trend = await trendStatsTask;
+                    WeightDeltaText = SummaryFormatHelper.FormatWeightDeltaDays(trend.DeltaKg, trend.MeasurementsCount, 30);
                 }
                 else
                 {
@@ -130,7 +144,7 @@ public partial class ProfileViewModel : ObservableObject, IHasActiveWorkoutTrack
 
             if (_goalRepo != null)
             {
-                var allGoals = await _goalRepo.GetAllGoalsAsync();
+                var allGoals = await allGoalsTask;
                 var activeGoals = allGoals
                     .Where(g => g.Status == GoalStatus.Active && !g.IsTargetMet)
                     .ToList();
@@ -146,7 +160,7 @@ public partial class ProfileViewModel : ObservableObject, IHasActiveWorkoutTrack
                     HasNoTopGoal = false;
                     TopGoalTitle = top.Title;
                     TopGoalFraction = top.ProgressFraction;
-                    TopGoalProgressText = $"{top.ProgressPercent}% ({top.CurrentValue:F1} / {top.TargetValue:F1})";
+                    TopGoalProgressText = SummaryFormatHelper.FormatGoalProgressSummary(top);
                 }
                 else
                 {
@@ -158,6 +172,12 @@ public partial class ProfileViewModel : ObservableObject, IHasActiveWorkoutTrack
                 }
             }
         }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ProfileViewModel] LoadAsync error: {ex}");
+            HasLoadError = true;
+            LoadErrorMessage = ShellUiHelper.FormatLoadErrorMessage(ex, "Не удалось загрузить профиль.");
+        }
         finally
         {
             IsLoading = false;
@@ -165,75 +185,42 @@ public partial class ProfileViewModel : ObservableObject, IHasActiveWorkoutTrack
     }
 
     [RelayCommand]
-    public async Task OpenGoalsAsync()
-    {
-        await Shell.Current.GoToAsync(nameof(GoalsPage));
-    }
+    public Task OpenGoalsAsync() => ShellUiHelper.SafeGoToAsync(nameof(GoalsPage), gate: _navigationGate);
 
     [RelayCommand]
-    public async Task QuickAddGoalAsync()
-    {
-        await Shell.Current.GoToAsync(nameof(GoalEditPage));
-    }
+    public Task QuickAddGoalAsync() => ShellUiHelper.SafeGoToAsync(nameof(GoalEditPage), gate: _navigationGate);
 
     [RelayCommand]
-    public async Task OpenBodyMeasurementsAsync()
-    {
-        await Shell.Current.GoToAsync(nameof(BodyMeasurementsPage));
-    }
+    public Task OpenBodyMeasurementsAsync() => ShellUiHelper.SafeGoToAsync(nameof(BodyMeasurementsPage), gate: _navigationGate);
 
     [RelayCommand]
-    public async Task QuickAddWeightAsync()
-    {
-        await Shell.Current.GoToAsync(nameof(BodyMeasurementEditPage));
-    }
+    public Task QuickAddWeightAsync() => ShellUiHelper.SafeGoToAsync(nameof(BodyMeasurementEditPage), gate: _navigationGate);
 
     [RelayCommand]
-    public async Task OpenExercisesAsync()
-    {
-        await Shell.Current.GoToAsync(nameof(ExercisesPage));
-    }
+    public Task OpenExercisesAsync() => ShellUiHelper.SafeGoToAsync(nameof(ExercisesPage), gate: _navigationGate);
 
     [RelayCommand]
-    public async Task OpenPersonalRecordsAsync()
-    {
-        await Shell.Current.GoToAsync(nameof(PersonalRecordsPage));
-    }
+    public Task OpenPersonalRecordsAsync() => ShellUiHelper.SafeGoToAsync(nameof(PersonalRecordsPage), gate: _navigationGate);
 
     [RelayCommand]
-    public async Task OpenWorkoutHistoryAsync()
-    {
-        await Shell.Current.GoToAsync(nameof(WorkoutHistoryPage));
-    }
+    public Task OpenWorkoutHistoryAsync() => ShellUiHelper.SafeGoToAsync(nameof(WorkoutHistoryPage), gate: _navigationGate);
 
     [RelayCommand]
-    public async Task OpenAnalyticsAsync()
-    {
-        await Shell.Current.GoToAsync(nameof(WorkoutHistoryPage));
-    }
+    public Task OpenAnalyticsAsync() => ShellUiHelper.SafeGoToAsync(nameof(WorkoutHistoryPage), gate: _navigationGate);
 
     [RelayCommand]
-    public async Task OpenSettingsAsync()
-    {
-        await Shell.Current.GoToAsync(nameof(SettingsPage));
-    }
+    public Task OpenSettingsAsync() => ShellUiHelper.SafeGoToAsync(nameof(SettingsPage), gate: _navigationGate);
 
     [RelayCommand]
-    public async Task OpenProgramsAsync()
-    {
-        await Shell.Current.GoToAsync("//ProgramsPage");
-    }
+    public Task OpenProgramsAsync() => ShellUiHelper.SafeGoToAsync("//ProgramsPage", gate: _navigationGate);
 
     [RelayCommand]
-    public async Task OpenOneRepMaxAsync()
-    {
-        await Shell.Current.GoToAsync(nameof(OneRepMaxPage));
-    }
+    public Task OpenOneRepMaxAsync() => ShellUiHelper.SafeGoToAsync(nameof(OneRepMaxPage), gate: _navigationGate);
 
     [RelayCommand]
-    public async Task OpenAboutAsync()
+    public Task OpenAboutAsync()
     {
-        await Shell.Current.DisplayAlertAsync(
+        return _navigationGate.TryRunAsync(() => ShellUiHelper.SafeDisplayAlertAsync(
             "О приложении Myonic",
             "Myonic – трекер силовых тренировок и прогрессии нагрузок.\n\n" +
             "• Версия: 1.0 (MVP)\n" +
@@ -241,7 +228,6 @@ public partial class ProfileViewModel : ObservableObject, IHasActiveWorkoutTrack
             "• База данных: SQLite-net\n" +
             "• Дизайн-система: Kinetic Obsidian\n" +
             "• RPE & личные рекорды\n\n" +
-            "Разработано для максимальной производительности и чёткого прогресса.",
-            "OK");
+            "Разработано для максимальной производительности и чёткого прогресса."));
     }
 }

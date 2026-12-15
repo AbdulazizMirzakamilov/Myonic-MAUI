@@ -632,59 +632,60 @@
                                                 StrokeThickness="1"
                                                 StrokeShape="RoundRectangle 12"
                                                 Padding="12,10">
-                                            <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6" VerticalOptions="Center">
-                                                <VerticalStackLayout VerticalOptions="Center" Spacing="2">
+                                            <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
+                                                <VerticalStackLayout Spacing="2">
                                                     <Label Text="{Binding FileName}"
                                                            TextColor="{DynamicResource KineticText}"
                                                            FontSize="12"
                                                            FontAttributes="Bold"
                                                            LineBreakMode="MiddleTruncation" />
-                                                    <HorizontalStackLayout Spacing="6">
+                                                    <FlexLayout Wrap="Wrap" Direction="Row" AlignItems="Center" JustifyContent="Start">
                                                         <Label Text="{Binding DateFormatted}"
                                                                TextColor="{DynamicResource KineticTextMuted}"
-                                                               FontSize="10" />
-                                                        <Label Text="•" TextColor="{DynamicResource KineticTextMuted}" FontSize="10" />
+                                                               FontSize="10"
+                                                               Margin="0,0,6,0" />
+                                                        <Label Text="•" TextColor="{DynamicResource KineticTextMuted}" FontSize="10" Margin="0,0,6,0" />
                                                         <Label Text="{Binding SizeFormatted}"
                                                                TextColor="{DynamicResource KineticVolt}"
                                                                FontSize="10"
                                                                FontAttributes="Bold" />
-                                                    </HorizontalStackLayout>
+                                                    </FlexLayout>
                                                 </VerticalStackLayout>
 
-                                                <!-- Share Button -->
-                                                <Button Grid.Column="1"
-                                                        Text="Файл"
-                                                        Command="{Binding ViewModel.ShareBackupCommand, Source={x:Reference ThisPage}, x:DataType=pages:SettingsPage}"
-                                                        CommandParameter="{Binding .}"
-                                                        Style="{StaticResource SecondaryActionButton}"
-                                                        HeightRequest="36"
-                                                        Padding="10,0"
-                                                        FontSize="11"
-                                                        VerticalOptions="Center" />
+                                                <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" VerticalOptions="Center">
+                                                    <!-- Share Button -->
+                                                    <Button Text="Файл"
+                                                            Command="{Binding ViewModel.ShareBackupCommand, Source={x:Reference ThisPage}, x:DataType=pages:SettingsPage}"
+                                                            CommandParameter="{Binding .}"
+                                                            Style="{StaticResource SecondaryActionButton}"
+                                                            HeightRequest="36"
+                                                            Padding="12,0"
+                                                            FontSize="11"
+                                                            VerticalOptions="Center" />
 
-                                                <!-- Restore Button -->
-                                                <Button Grid.Column="2"
-                                                        Text="Восстановить"
-                                                        Command="{Binding ViewModel.RestoreBackupCommand, Source={x:Reference ThisPage}, x:DataType=pages:SettingsPage}"
-                                                        CommandParameter="{Binding .}"
-                                                        Style="{StaticResource SecondaryActionButton}"
-                                                        HeightRequest="36"
-                                                        Padding="10,0"
-                                                        FontSize="11"
-                                                        VerticalOptions="Center" />
+                                                    <!-- Restore Button -->
+                                                    <Button Grid.Column="1"
+                                                            Text="Восстановить"
+                                                            Command="{Binding ViewModel.RestoreBackupCommand, Source={x:Reference ThisPage}, x:DataType=pages:SettingsPage}"
+                                                            CommandParameter="{Binding .}"
+                                                            Style="{StaticResource SecondaryActionButton}"
+                                                            HeightRequest="36"
+                                                            Padding="12,0"
+                                                            FontSize="11"
+                                                            VerticalOptions="Center" />
 
-                                                <!-- Delete Button -->
-                                                <Button Grid.Column="3"
-                                                        Text="✕"
-                                                        Command="{Binding ViewModel.DeleteBackupCommand, Source={x:Reference ThisPage}, x:DataType=pages:SettingsPage}"
-                                                        CommandParameter="{Binding .}"
-                                                        Style="{StaticResource SecondaryActionButton}"
-                                                        TextColor="{DynamicResource KineticCrimson}"
-                                                        WidthRequest="36"
-                                                        HeightRequest="36"
-                                                        Padding="0"
-                                                        FontSize="12"
-                                                        VerticalOptions="Center" />
+                                                    <!-- Delete Button -->
+                                                    <Button Grid.Column="2"
+                                                            Text="✕"
+                                                            Command="{Binding ViewModel.DeleteBackupCommand, Source={x:Reference ThisPage}, x:DataType=pages:SettingsPage}"
+                                                            CommandParameter="{Binding .}"
+                                                            Style="{StaticResource DangerActionButton}"
+                                                            WidthRequest="36"
+                                                            HeightRequest="36"
+                                                            Padding="0"
+                                                            FontSize="12"
+                                                            VerticalOptions="Center" />
+                                                </Grid>
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
@@ -720,11 +721,8 @@
 
                         <Button Text="Очистить все данные тренировок"
                                 Command="{Binding ClearAllDataCommand}"
-                                Style="{StaticResource SecondaryActionButton}"
-                                TextColor="{DynamicResource KineticCrimson}"
-                                HeightRequest="44"
-                                FontSize="13"
-                                FontAttributes="Bold" />
+                                Style="{StaticResource DangerActionButton}"
+                                FontSize="13" />
                     </VerticalStackLayout>
                 </Border>
             </VerticalStackLayout>
@@ -735,22 +733,24 @@
                     StrokeThickness="1"
                     StrokeShape="RoundRectangle 16"
                     Padding="16">
-                <HorizontalStackLayout Spacing="12" VerticalOptions="Center">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" VerticalOptions="Center">
                     <Image Source="myonic_icon.png"
                            WidthRequest="36"
                            HeightRequest="36"
                            Aspect="AspectFit"
                            VerticalOptions="Center" />
-                    <VerticalStackLayout Spacing="4" VerticalOptions="Center">
+                    <VerticalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
                         <Label Text="Myonic – Силовой трекер"
                                TextColor="{DynamicResource KineticText}"
                                FontSize="15"
-                               FontAttributes="Bold" />
+                               FontAttributes="Bold"
+                               LineBreakMode="WordWrap" />
                         <Label Text="{Binding AppVersionText, StringFormat='Версия {0} • .NET 10 MAUI • SQLite-net'}"
                                TextColor="{DynamicResource KineticTextMuted}"
-                               FontSize="12" />
+                               FontSize="12"
+                               LineBreakMode="WordWrap" />
                     </VerticalStackLayout>
-                </HorizontalStackLayout>
+                </Grid>
             </Border>
 
         </VerticalStackLayout>

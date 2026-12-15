@@ -2,9 +2,6 @@
 
 internal static class WeekdayHelper
 {
-    public static readonly IReadOnlyList<string> Options =
-        ["Не задан", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
-
     public static readonly IReadOnlyList<string> ShortOptions =
         ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
@@ -25,15 +22,6 @@ internal static class WeekdayHelper
         DayOfWeek.Sunday => 7,
         var d => (int)d
     };
-
-    public static DayOfWeek? FromIndex(int index) => index switch
-    {
-        <= 0 => null,
-        7 => DayOfWeek.Sunday,
-        _ => (DayOfWeek)index
-    };
-
-    public static string ToText(DayOfWeek? day) => Options[ToIndex(day)];
 
     public static string ToShortText(DayOfWeek? day) => ShortOptions[ToIndex(day)];
 

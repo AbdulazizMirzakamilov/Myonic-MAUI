@@ -38,6 +38,10 @@
                 <!-- Active Workout Banner (Sticky Top) -->
                 <views:ActiveWorkoutBannerView />
 
+                <views:LoadErrorBannerView HasError="{Binding HasLoadError}"
+                                           ErrorMessage="{Binding LoadErrorMessage}"
+                                           RetryCommand="{Binding RefreshCalendarCommand}" />
+
             <!-- Calendar Header: Month/Year, Navigation & View Switcher (Week / Month) -->
             <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="12" VerticalOptions="Center">
                 <VerticalStackLayout VerticalOptions="Center" Spacing="2">
@@ -556,10 +560,12 @@
                                         <Label Text="{Binding Title}"
                                                TextColor="{DynamicResource KineticText}"
                                                FontSize="18"
-                                               FontAttributes="Bold" />
+                                               FontAttributes="Bold"
+                                               LineBreakMode="WordWrap" />
                                         <Label Text="{Binding ProgramName}"
                                                TextColor="{DynamicResource KineticTextMuted}"
                                                FontSize="12"
+                                               LineBreakMode="TailTruncation"
                                                IsVisible="{Binding HasProgramName}" />
                                     </VerticalStackLayout>
 
@@ -619,13 +625,17 @@
                                 </Grid>
 
                                 <!-- Time & Duration Info (for Completed sessions) -->
-                                <HorizontalStackLayout Spacing="8" IsVisible="{Binding IsCompleted}" VerticalOptions="Center">
-                                    <Label Text="{Binding TimeText}" TextColor="{DynamicResource KineticTextSecondary}" FontSize="12" />
-                                    <Label Text="•" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" IsVisible="{Binding HasDurationText}" />
-                                    <Label Text="{Binding DurationText}" TextColor="{DynamicResource KineticTextSecondary}" FontSize="12" IsVisible="{Binding HasDurationText}" />
-                                    <Label Text="•" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" />
-                                    <Label Text="{Binding SummaryText}" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" />
-                                </HorizontalStackLayout>
+                                <FlexLayout Wrap="Wrap"
+                                            Direction="Row"
+                                            AlignItems="Center"
+                                            JustifyContent="Start"
+                                            IsVisible="{Binding IsCompleted}">
+                                    <Label Text="{Binding TimeText}" TextColor="{DynamicResource KineticTextSecondary}" FontSize="12" Margin="0,0,6,2" />
+                                    <Label Text="•" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" IsVisible="{Binding HasDurationText}" Margin="0,0,6,2" />
+                                    <Label Text="{Binding DurationText}" TextColor="{DynamicResource KineticTextSecondary}" FontSize="12" IsVisible="{Binding HasDurationText}" Margin="0,0,6,2" />
+                                    <Label Text="•" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" Margin="0,0,6,2" />
+                                    <Label Text="{Binding SummaryText}" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" Margin="0,0,0,2" />
+                                </FlexLayout>
 
                                 <!-- Planned summary info (for Planned workouts) -->
                                 <Label Text="{Binding SummaryText}"
@@ -652,19 +662,28 @@
                                             <DataTemplate x:DataType="calendar:CalendarCompletedExerciseItem">
                                                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Padding="0,2">
                                                     <Label Text="•" TextColor="{DynamicResource KineticEmerald}" FontSize="14" VerticalOptions="Start" />
-                                                    <VerticalStackLayout Grid.Column="1" Spacing="1">
-                                                        <Label Text="{Binding ExerciseName}" TextColor="{DynamicResource KineticText}" FontSize="13" FontAttributes="Bold" />
-                                                        <HorizontalStackLayout BindableLayout.ItemsSource="{Binding SetsSummary}" Spacing="6">
+                                                    <VerticalStackLayout Grid.Column="1" Spacing="3">
+                                                        <Label Text="{Binding ExerciseName}"
+                                                               TextColor="{DynamicResource KineticText}"
+                                                               FontSize="13"
+                                                               FontAttributes="Bold"
+                                                               LineBreakMode="WordWrap" />
+                                                        <FlexLayout BindableLayout.ItemsSource="{Binding SetsSummary}"
+                                                                    Wrap="Wrap"
+                                                                    Direction="Row"
+                                                                    AlignItems="Center"
+                                                                    JustifyContent="Start">
                                                             <BindableLayout.ItemTemplate>
                                                                 <DataTemplate x:DataType="x:String">
                                                                     <Border BackgroundColor="{DynamicResource KineticWell}"
                                                                             StrokeShape="RoundRectangle 6"
-                                                                            Padding="6,2">
+                                                                            Padding="6,2"
+                                                                            Margin="0,0,6,4">
                                                                         <Label Text="{Binding .}" TextColor="{DynamicResource KineticTextSecondary}" FontSize="11" />
                                                                     </Border>
                                                                 </DataTemplate>
                                                             </BindableLayout.ItemTemplate>
-                                                        </HorizontalStackLayout>
+                                                        </FlexLayout>
                                                     </VerticalStackLayout>
                                                 </Grid>
                                             </DataTemplate>
@@ -682,8 +701,8 @@
                                         <BindableLayout.ItemTemplate>
                                             <DataTemplate x:DataType="repo:PlannedExerciseItem">
                                                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Padding="0,2">
-                                                    <Label Text="•" TextColor="{DynamicResource KineticIceBlue}" FontSize="14" VerticalOptions="Center" />
-                                                    <Label Grid.Column="1" Text="{Binding ExerciseName}" TextColor="{DynamicResource KineticText}" FontSize="13" VerticalOptions="Center" />
+                                                    <Label Text="•" TextColor="{DynamicResource KineticIceBlue}" FontSize="14" VerticalOptions="Start" />
+                                                    <Label Grid.Column="1" Text="{Binding ExerciseName}" TextColor="{DynamicResource KineticText}" FontSize="13" LineBreakMode="WordWrap" VerticalOptions="Center" />
                                                     <Label Grid.Column="2" Text="{Binding TargetSummary}" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" VerticalOptions="Center" />
                                                 </Grid>
                                             </DataTemplate>
@@ -767,9 +786,8 @@
                     StrokeShape="RoundRectangle 16"
                     Padding="20"
                     VerticalOptions="Center"
-                    HorizontalOptions="Center"
-                    MaximumWidthRequest="380"
-                    MinimumWidthRequest="280">
+                    HorizontalOptions="Fill"
+                    MaximumWidthRequest="380">
                 <VerticalStackLayout Spacing="14">
                     <Label Text="Выберите дату переноса"
                            TextColor="{DynamicResource KineticText}"

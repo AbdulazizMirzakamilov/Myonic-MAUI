@@ -23,6 +23,10 @@
             <!-- Active Workout Banner (Sticky Top) -->
             <views:ActiveWorkoutBannerView />
 
+            <views:LoadErrorBannerView HasError="{Binding HasLoadError}"
+                                       ErrorMessage="{Binding LoadErrorMessage}"
+                                       RetryCommand="{Binding LoadCommand}" />
+
             <!-- Page Header -->
             <VerticalStackLayout Spacing="2">
                 <Label Text="ПРОГРЕСС"
@@ -105,30 +109,31 @@
                     <TapGestureRecognizer Command="{Binding OpenBodyMeasurementsCommand}" />
                 </Border.GestureRecognizers>
                 <VerticalStackLayout Spacing="10">
-                    <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
                         <VerticalStackLayout VerticalOptions="Center" Spacing="3">
                             <Label Text="ТЕКУЩИЙ ВЕС И ЗАМЕРЫ"
                                    TextColor="{DynamicResource KineticTextMuted}"
                                    FontSize="10"
                                    FontAttributes="Bold" />
-                            <HorizontalStackLayout Spacing="8" VerticalOptions="Center">
+                            <FlexLayout Wrap="Wrap" Direction="Row" AlignItems="Center" JustifyContent="Start">
                                 <Label Text="{Binding LatestWeightText}"
                                        TextColor="{DynamicResource KineticText}"
                                        FontSize="22"
-                                       FontAttributes="Bold" />
+                                       FontAttributes="Bold"
+                                       Margin="0,0,8,2" />
                                 <Border BackgroundColor="{DynamicResource KineticWell}"
                                         Stroke="{DynamicResource KineticBorderSubtleBrush}"
                                         StrokeThickness="1"
                                         StrokeShape="RoundRectangle 6"
                                         Padding="6,2"
-                                        VerticalOptions="Center"
+                                        Margin="0,0,0,2"
                                         IsVisible="{Binding WeightDeltaText, Converter={StaticResource IsNotNullOrEmptyConverter}}">
                                     <Label Text="{Binding WeightDeltaText}"
                                            TextColor="{DynamicResource KineticVolt}"
                                            FontSize="11"
                                            FontAttributes="Bold" />
                                 </Border>
-                            </HorizontalStackLayout>
+                            </FlexLayout>
                             <Label Text="{Binding WeightDateText}"
                                    TextColor="{DynamicResource KineticTextSecondary}"
                                    FontSize="11"
@@ -147,10 +152,11 @@
 
                     <BoxView HeightRequest="1" Color="{DynamicResource KineticBorderSubtle}" />
 
-                    <Grid ColumnDefinitions="*,Auto">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                         <Label Text="Антропометрия, объёмы и процент жира"
                                TextColor="{DynamicResource KineticTextSecondary}"
                                FontSize="12"
+                               LineBreakMode="WordWrap"
                                VerticalOptions="Center" />
                         <Label Grid.Column="1"
                                Text="Все замеры ›"
@@ -191,7 +197,7 @@
 
                     <!-- Top Active Goal Progress -->
                     <VerticalStackLayout Spacing="6" IsVisible="{Binding HasTopGoal}">
-                        <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalOptions="Center">
                             <Label Text="{Binding TopGoalTitle}"
                                    TextColor="{DynamicResource KineticText}"
                                    FontSize="14"
@@ -219,10 +225,11 @@
 
                     <BoxView HeightRequest="1" Color="{DynamicResource KineticBorderSubtle}" />
 
-                    <Grid ColumnDefinitions="*,Auto">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                         <Label Text="Силовые рубежи и целевые показатели"
                                TextColor="{DynamicResource KineticTextSecondary}"
                                FontSize="12"
+                               LineBreakMode="WordWrap"
                                VerticalOptions="Center" />
                         <Label Grid.Column="1"
                                Text="{Binding GoalsLinkText}"

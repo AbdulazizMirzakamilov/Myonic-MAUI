@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
+using Myonic.Services;
 
 namespace Myonic.ViewModels;
 
@@ -9,6 +10,7 @@ public partial class ExerciseEditViewModel : ObservableObject, IQueryAttributabl
 {
     private readonly IExerciseRepository _repository;
     private Exercise? _exercise;   // null = создаём новое
+    private bool _isBusy;
 
     public ExerciseEditViewModel(IExerciseRepository repository) => _repository = repository;
 
@@ -58,18 +60,21 @@ public partial class ExerciseEditViewModel : ObservableObject, IQueryAttributabl
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[ExerciseEditViewModel] ApplyQueryAttributes error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось загрузить упражнение: {ex.Message}");
         }
     }
 
     [RelayCommand]
     private async Task SaveAsync()
     {
+        if (_isBusy) return;
         if (string.IsNullOrWhiteSpace(Name))
         {
             await Shell.Current.DisplayAlertAsync("Ошибка", "Введите название упражнения.", "OK");
             return;
         }
 
+        _isBusy = true;
         try
         {
             var primaryMg = (MuscleGroup)MuscleGroupIndex;
@@ -98,32 +103,52 @@ public partial class ExerciseEditViewModel : ObservableObject, IQueryAttributabl
                 await _repository.UpdateAsync(_exercise);
             }
 
-            await Shell.Current.GoToAsync("..");
+            await ShellUiHelper.SafeGoToAsync("..");
         }
         catch (InvalidOperationException ex)   // дубликат названия
         {
-            await Shell.Current.DisplayAlertAsync("Ошибка", ex.Message, "OK");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", ex.Message);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ExerciseEditViewModel] SaveAsync error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось сохранить упражнение: {ex.Message}");
+        }
+        finally
+        {
+            _isBusy = false;
         }
     }
 
     [RelayCommand]
     private async Task DeleteAsync()
     {
-        if (_exercise is null) return;
-
-        var confirmed = await Shell.Current.DisplayAlertAsync(
-            "Удалить упражнение", $"Удалить «{_exercise.Name}»?", "Удалить", "Отмена");
-        if (!confirmed) return;
-
-        var result = await _repository.RemoveAsync(_exercise.Id);
-        if (result == ExerciseRemoval.Archived)
+        if (_exercise is null || _isBusy) return;
+        _isBusy = true;
+        try
         {
-            await Shell.Current.DisplayAlertAsync(
-                "Упражнение скрыто",
-                "Оно есть в программах или истории, поэтому скрыто из списка. История сохранена.",
-                "OK");
-        }
+            var confirmed = await ShellUiHelper.SafeDisplayConfirmAsync(
+                "Удалить упражнение", $"Удалить «{_exercise.Name}»?", "Удалить", "Отмена");
+            if (!confirmed) return;
 
-        await Shell.Current.GoToAsync("..");
+            var result = await _repository.RemoveAsync(_exercise.Id);
+            if (result == ExerciseRemoval.Archived)
+            {
+                await ShellUiHelper.SafeDisplayAlertAsync(
+                    "Упражнение скрыто",
+                    "Оно есть в программах или истории, поэтому скрыто из списка. История сохранена.");
+            }
+
+            await ShellUiHelper.SafeGoToAsync("..");
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ExerciseEditViewModel] DeleteAsync error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось удалить упражнение: {ex.Message}");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
     }
 }

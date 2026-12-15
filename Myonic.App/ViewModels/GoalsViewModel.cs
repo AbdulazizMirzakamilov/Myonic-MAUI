@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Myonic.Core.Async;
+using Myonic.Core.Formatting;
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
 using Myonic.Pages;
@@ -38,7 +40,7 @@ public partial class GoalItemViewModel : ObservableObject
             {
                 GoalType.ExerciseWeight => goal.ExerciseName ?? "Силовая цель",
                 GoalType.BodyWeight => "Вес тела",
-                GoalType.BodyMeasurement => goal.BodyPart ?? "Замер тела",
+                GoalType.BodyMeasurement => BodyPartCatalog.GetDisplayName(goal.BodyPart),
                 GoalType.WorkoutsFrequency => "Регулярность тренировок",
                 _ => "Цель"
             })
@@ -101,6 +103,8 @@ public partial class GoalItemViewModel : ObservableObject
 public partial class GoalsViewModel : ObservableObject, IHasActiveWorkoutTracker
 {
     private readonly IGoalRepository _goalRepo;
+    private readonly AsyncExecutionGate _navigationGate = new();
+    private readonly AsyncExecutionGate _actionGate = new();
     public IActiveWorkoutTracker? ActiveWorkoutTracker { get; }
 
     public GoalsViewModel(
@@ -116,6 +120,12 @@ public partial class GoalsViewModel : ObservableObject, IHasActiveWorkoutTracker
 
     [ObservableProperty]
     private bool _isLoading;
+
+    [ObservableProperty]
+    private bool _hasLoadError;
+
+    [ObservableProperty]
+    private string _loadErrorMessage = string.Empty;
 
     [ObservableProperty]
     private bool _hasActiveGoals;
@@ -136,6 +146,8 @@ public partial class GoalsViewModel : ObservableObject, IHasActiveWorkoutTracker
     public async Task LoadAsync()
     {
         IsLoading = true;
+        HasLoadError = false;
+        LoadErrorMessage = string.Empty;
         try
         {
             var allGoals = await _goalRepo.GetAllGoalsAsync();
@@ -165,12 +177,14 @@ public partial class GoalsViewModel : ObservableObject, IHasActiveWorkoutTracker
             HasNoActiveGoals = activeCount == 0;
             HasCompletedGoals = completedCount > 0;
 
-            ActiveCountText = $"{activeCount} {GetGoalDeclension(activeCount)}";
+            ActiveCountText = RussianPluralHelper.ActiveGoals(activeCount);
             CompletedCountText = $"{completedCount} выполнено";
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[GoalsViewModel] LoadAsync error: {ex}");
+            HasLoadError = true;
+            LoadErrorMessage = ShellUiHelper.FormatLoadErrorMessage(ex, "Не удалось загрузить цели.");
         }
         finally
         {
@@ -178,43 +192,45 @@ public partial class GoalsViewModel : ObservableObject, IHasActiveWorkoutTracker
         }
     }
 
-    private static string GetGoalDeclension(int count)
+    [RelayCommand]
+    public Task AddGoalAsync() =>
+        ShellUiHelper.SafeGoToAsync(nameof(GoalEditPage), gate: _navigationGate, context: "GoalsViewModel.AddGoal");
+
+    [RelayCommand]
+    public Task EditGoalAsync(GoalItemViewModel? item)
     {
-        int rem100 = count % 100;
-        int rem10 = count % 10;
-        if (rem100 is >= 11 and <= 19) return "активных целей";
-        if (rem10 == 1) return "активная цель";
-        if (rem10 is >= 2 and <= 4) return "активные цели";
-        return "активных целей";
+        if (item == null) return Task.CompletedTask;
+        return ShellUiHelper.SafeGoToAsync(
+            $"{nameof(GoalEditPage)}?id={item.Id}",
+            gate: _navigationGate,
+            context: "GoalsViewModel.EditGoal");
     }
 
     [RelayCommand]
-    public async Task AddGoalAsync()
+    public Task DeleteGoalAsync(GoalItemViewModel? item)
     {
-        await Shell.Current.GoToAsync(nameof(GoalEditPage));
-    }
+        if (item == null) return Task.CompletedTask;
 
-    [RelayCommand]
-    public async Task EditGoalAsync(GoalItemViewModel item)
-    {
-        if (item == null) return;
-        await Shell.Current.GoToAsync($"{nameof(GoalEditPage)}?id={item.Id}");
-    }
+        return _actionGate.TryRunAsync(async () =>
+        {
+            try
+            {
+                bool confirm = await ShellUiHelper.SafeDisplayConfirmAsync(
+                    "Удаление цели",
+                    $"Вы уверены, что хотите удалить цель «{item.Title}»?",
+                    "Удалить",
+                    "Отмена");
 
-    [RelayCommand]
-    public async Task DeleteGoalAsync(GoalItemViewModel item)
-    {
-        if (item == null) return;
+                if (!confirm) return;
 
-        bool confirm = await Shell.Current.DisplayAlertAsync(
-            "Удаление цели",
-            $"Вы уверены, что хотите удалить цель «{item.Title}»?",
-            "Удалить",
-            "Отмена");
-
-        if (!confirm) return;
-
-        await _goalRepo.DeleteAsync(item.Id);
-        await LoadAsync();
+                await _goalRepo.DeleteAsync(item.Id);
+                await LoadAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[GoalsViewModel] DeleteGoalAsync error: {ex}");
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось удалить цель: {ex.Message}");
+            }
+        });
     }
 }

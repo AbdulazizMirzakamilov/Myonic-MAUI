@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:vm="clr-namespace:Myonic.ViewModels"
              xmlns:repo="clr-namespace:Myonic.Core.Repositories;assembly=Myonic.Core"
+             xmlns:views="clr-namespace:Myonic.Views"
              xmlns:pages="clr-namespace:Myonic.Pages"
              x:Class="Myonic.Pages.ExerciseDetailPage"
              x:DataType="vm:ExerciseDetailViewModel"
@@ -14,8 +15,16 @@
         <ToolbarItem Text="Изменить" Command="{Binding EditExerciseCommand}" />
     </ContentPage.ToolbarItems>
 
-    <ScrollView>
-        <VerticalStackLayout Padding="16,14,16,40" Spacing="16">
+    <CollectionView ItemsSource="{Binding Sessions}"
+                    SelectionMode="None"
+                    RemainingItemsThreshold="4"
+                    RemainingItemsThresholdReachedCommand="{Binding LoadMoreSessionsCommand}">
+        <CollectionView.Header>
+            <VerticalStackLayout Padding="16,14,16,12" Spacing="16">
+
+            <views:LoadErrorBannerView HasError="{Binding HasLoadError}"
+                                       ErrorMessage="{Binding LoadErrorMessage}"
+                                       RetryCommand="{Binding LoadCommand}" />
 
             <!-- Exercise Summary Card -->
             <Border BackgroundColor="{DynamicResource KineticSurface}"
@@ -44,11 +53,16 @@
                     </Grid>
 
                     <!-- Muscle Groups Row -->
-                    <HorizontalStackLayout Spacing="8" VerticalOptions="Center" IsVisible="{Binding HasMuscleGroup}">
+                    <FlexLayout Wrap="Wrap"
+                                Direction="Row"
+                                AlignItems="Center"
+                                JustifyContent="Start"
+                                IsVisible="{Binding HasMuscleGroup}">
                         <Border BackgroundColor="{DynamicResource KineticWell}"
                                 Stroke="{DynamicResource KineticBorderSubtleBrush}"
                                 StrokeShape="RoundRectangle 8"
-                                Padding="10,4">
+                                Padding="10,4"
+                                Margin="0,0,8,4">
                             <Label Text="{Binding ExerciseMuscleGroupText}"
                                    TextColor="{DynamicResource KineticIceBlue}"
                                    FontSize="12"
@@ -58,21 +72,15 @@
                                IsVisible="{Binding HasSecondaryMuscleGroup}"
                                TextColor="{DynamicResource KineticTextMuted}"
                                FontSize="12"
-                               VerticalOptions="Center" />
-                    </HorizontalStackLayout>
+                               LineBreakMode="WordWrap"
+                               Margin="0,0,0,4" />
+                    </FlexLayout>
 
                     <Label Text="{Binding Description}"
                            IsVisible="{Binding HasDescription}"
                            TextColor="{DynamicResource KineticTextSecondary}"
-                           FontSize="13" />
-
-                    <!-- Quick edit button inside card -->
-                    <Button Text="Редактировать упражнение"
-                            Command="{Binding EditExerciseCommand}"
-                            Style="{StaticResource SecondaryActionButton}"
-                            HeightRequest="40"
-                            FontSize="12"
-                            Margin="0,4,0,0" />
+                           FontSize="13"
+                           LineBreakMode="WordWrap" />
                 </VerticalStackLayout>
             </Border>
 
@@ -199,7 +207,7 @@
                                                 Style="{StaticResource CompactIconButton}"
                                                 Command="{Binding ViewModel.DeleteRecordCommand, Source={x:Reference ThisPage}, x:DataType=pages:ExerciseDetailPage}"
                                                 CommandParameter="{Binding .}"
-                                                TextColor="{DynamicResource KineticTextMuted}"
+                                                TextColor="{DynamicResource KineticCrimson}"
                                                 FontSize="12"
                                                 WidthRequest="28"
                                                 HeightRequest="28" />
@@ -219,12 +227,13 @@
                     StrokeShape="RoundRectangle 14"
                     Padding="14">
                 <VerticalStackLayout Spacing="10">
-                    <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
                         <VerticalStackLayout Spacing="2">
                             <Label Text="Анализ прогресса и динамика силы"
                                    TextColor="{DynamicResource KineticText}"
                                    FontSize="14"
-                                   FontAttributes="Bold" />
+                                   FontAttributes="Bold"
+                                   LineBreakMode="WordWrap" />
                             <Label Text="Динамика 1ПМ, тренд тоннажа и выводы"
                                    TextColor="{DynamicResource KineticTextMuted}"
                                    FontSize="11" />
@@ -316,83 +325,85 @@
                 </VerticalStackLayout>
             </Border>
 
-            <!-- History List (BindableLayout on VerticalStackLayout - no nested CollectionView lag) -->
-            <VerticalStackLayout IsVisible="{Binding HasHistory}"
-                                 BindableLayout.ItemsSource="{Binding Sessions}"
-                                 Spacing="12">
-                <BindableLayout.ItemTemplate>
-                    <DataTemplate x:DataType="vm:ExerciseHistorySessionDisplayItem">
-                        <Border BackgroundColor="{DynamicResource KineticSurface}"
-                                Stroke="{DynamicResource KineticBorderBrush}"
-                                StrokeThickness="1"
-                                StrokeShape="RoundRectangle 12"
-                                Padding="14">
-                            <VerticalStackLayout Spacing="10">
+            </VerticalStackLayout>
+        </CollectionView.Header>
 
-                                <!-- Session Header: Date & Title -->
-                                <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
-                                    <VerticalStackLayout Spacing="2">
-                                        <Label Text="{Binding DateHeader}"
-                                               TextColor="{DynamicResource KineticText}"
-                                               FontSize="15"
-                                               FontAttributes="Bold" />
-                                        <Label Text="{Binding WorkoutTitle}"
-                                               TextColor="{DynamicResource KineticTextSecondary}"
-                                               FontSize="12" />
-                                    </VerticalStackLayout>
+        <!-- Virtualized & Paginated History List -->
+        <CollectionView.ItemTemplate>
+            <DataTemplate x:DataType="vm:ExerciseHistorySessionDisplayItem">
+                <Border BackgroundColor="{DynamicResource KineticSurface}"
+                        Stroke="{DynamicResource KineticBorderBrush}"
+                        StrokeThickness="1"
+                        StrokeShape="RoundRectangle 12"
+                        Padding="14"
+                        Margin="16,0,16,12">
+                    <VerticalStackLayout Spacing="10">
 
-                                    <Label Grid.Column="1"
-                                           Text="{Binding SessionStatsText}"
-                                           TextColor="{DynamicResource KineticVolt}"
-                                           FontSize="12"
-                                           FontAttributes="Bold"
-                                           VerticalOptions="Center" />
-                                </Grid>
+                        <!-- Session Header: Date & Title -->
+                        <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                            <VerticalStackLayout Spacing="2">
+                                <Label Text="{Binding DateHeader}"
+                                       TextColor="{DynamicResource KineticText}"
+                                       FontSize="15"
+                                       FontAttributes="Bold" />
+                                <Label Text="{Binding WorkoutTitle}"
+                                       TextColor="{DynamicResource KineticTextSecondary}"
+                                       FontSize="12" />
+                            </VerticalStackLayout>
 
-                                <!-- Sets Box -->
-                                <Border BackgroundColor="{DynamicResource KineticWell}"
-                                        Stroke="{DynamicResource KineticBorderSubtleBrush}"
-                                        StrokeShape="RoundRectangle 8"
-                                        Padding="10,8">
-                                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Sets}" Spacing="6">
-                                        <BindableLayout.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:ExerciseHistorySetDisplayItem">
-                                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" VerticalOptions="Center">
-                                                    <Border BackgroundColor="{DynamicResource KineticSurface}"
-                                                            Stroke="{DynamicResource KineticBorderSubtleBrush}"
-                                                            StrokeShape="RoundRectangle 6"
-                                                            Padding="6,2"
-                                                            VerticalOptions="Center">
-                                                        <Label Text="{Binding SetNumber, StringFormat='Сет {0}'}"
-                                                               TextColor="{DynamicResource KineticTextMuted}"
-                                                               FontSize="11"
-                                                               FontAttributes="Bold" />
-                                                    </Border>
+                            <Label Grid.Column="1"
+                                   Text="{Binding SessionStatsText}"
+                                   TextColor="{DynamicResource KineticVolt}"
+                                   FontSize="12"
+                                   FontAttributes="Bold"
+                                   VerticalOptions="Center" />
+                        </Grid>
 
-                                                    <Label Grid.Column="1"
-                                                           Text="{Binding SummaryText}"
-                                                           TextColor="{DynamicResource KineticText}"
-                                                           FontSize="14"
-                                                           FontAttributes="Bold"
-                                                           VerticalOptions="Center" />
+                        <!-- Sets Box -->
+                        <Border BackgroundColor="{DynamicResource KineticWell}"
+                                Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                StrokeShape="RoundRectangle 8"
+                                Padding="10,8">
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Sets}" Spacing="6">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ExerciseHistorySetDisplayItem">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" VerticalOptions="Center">
+                                            <Border BackgroundColor="{DynamicResource KineticSurface}"
+                                                    Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                                    StrokeShape="RoundRectangle 6"
+                                                    Padding="6,2"
+                                                    VerticalOptions="Center">
+                                                <Label Text="{Binding SetNumber, StringFormat='Сет {0}'}"
+                                                       TextColor="{DynamicResource KineticTextMuted}"
+                                                       FontSize="11"
+                                                       FontAttributes="Bold" />
+                                            </Border>
 
-                                                    <Label Grid.Column="2"
-                                                           Text="{Binding Est1RmText}"
-                                                           TextColor="{DynamicResource KineticIceBlue}"
-                                                           FontSize="12"
-                                                           VerticalOptions="Center" />
-                                                </Grid>
-                                            </DataTemplate>
-                                        </BindableLayout.ItemTemplate>
-                                    </VerticalStackLayout>
-                                </Border>
+                                            <Label Grid.Column="1"
+                                                   Text="{Binding SummaryText}"
+                                                   TextColor="{DynamicResource KineticText}"
+                                                   FontSize="14"
+                                                   FontAttributes="Bold"
+                                                   VerticalOptions="Center" />
 
+                                            <Label Grid.Column="2"
+                                                   Text="{Binding Est1RmText}"
+                                                   TextColor="{DynamicResource KineticIceBlue}"
+                                                   FontSize="12"
+                                                   VerticalOptions="Center" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
                             </VerticalStackLayout>
                         </Border>
-                    </DataTemplate>
-                </BindableLayout.ItemTemplate>
-            </VerticalStackLayout>
 
-        </VerticalStackLayout>
-    </ScrollView>
+                    </VerticalStackLayout>
+                </Border>
+            </DataTemplate>
+        </CollectionView.ItemTemplate>
+
+        <CollectionView.Footer>
+            <BoxView HeightRequest="24" Color="Transparent" />
+        </CollectionView.Footer>
+    </CollectionView>
 </ContentPage>

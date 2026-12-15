@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:vm="clr-namespace:Myonic.ViewModels"
              xmlns:repo="clr-namespace:Myonic.Core.Repositories;assembly=Myonic.Core"
+             xmlns:views="clr-namespace:Myonic.Views"
              xmlns:pages="clr-namespace:Myonic.Pages"
              x:Class="Myonic.Pages.PersonalRecordsPage"
              x:DataType="vm:PersonalRecordsViewModel"
@@ -10,158 +11,167 @@
              Title="Личные рекорды"
              BackgroundColor="{DynamicResource KineticCanvas}">
 
-    <ScrollView>
-        <VerticalStackLayout Padding="16,14,16,40" Spacing="16">
+    <CollectionView ItemsSource="{Binding GroupedRecords}"
+                    SelectionMode="None"
+                    RemainingItemsThreshold="4"
+                    RemainingItemsThresholdReachedCommand="{Binding LoadMoreRecordsCommand}">
+        <CollectionView.Header>
+            <VerticalStackLayout Padding="16,14,16,8" Spacing="16">
 
-            <!-- Banner Card -->
-            <Border BackgroundColor="{DynamicResource KineticSurface}"
-                    Stroke="{DynamicResource KineticBorderBrush}"
-                    StrokeThickness="1"
-                    StrokeShape="RoundRectangle 14"
-                    Padding="16">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" VerticalOptions="Center">
-                    <VerticalStackLayout Spacing="4">
-                        <Label Text="ЛИЧНЫЕ ДОСТИЖЕНИЯ"
-                               TextColor="{DynamicResource KineticVolt}"
-                               FontSize="11"
-                               FontAttributes="Bold" />
-                        <Label Text="Рекорды обновляются автоматически на тренировках или вносятся вручную."
+                <views:LoadErrorBannerView HasError="{Binding HasLoadError}"
+                                           ErrorMessage="{Binding LoadErrorMessage}"
+                                           RetryCommand="{Binding LoadCommand}" />
+
+                <!-- Banner Card -->
+                <Border BackgroundColor="{DynamicResource KineticSurface}"
+                        Stroke="{DynamicResource KineticBorderBrush}"
+                        StrokeThickness="1"
+                        StrokeShape="RoundRectangle 14"
+                        Padding="16">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" VerticalOptions="Center">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="ЛИЧНЫЕ ДОСТИЖЕНИЯ"
+                                   TextColor="{DynamicResource KineticVolt}"
+                                   FontSize="11"
+                                   FontAttributes="Bold" />
+                            <Label Text="Рекорды обновляются автоматически на тренировках или вносятся вручную."
+                                   TextColor="{DynamicResource KineticTextSecondary}"
+                                   FontSize="13" />
+                        </VerticalStackLayout>
+                        <Button Grid.Column="1"
+                                Text="Добавить"
+                                Command="{Binding AddManualRecordCommand}"
+                                Style="{StaticResource VoltButton}"
+                                HeightRequest="40"
+                                Padding="14,0"
+                                FontSize="12" />
+                    </Grid>
+                </Border>
+
+                <!-- Empty View -->
+                <Border IsVisible="{Binding HasNoRecords}"
+                        BackgroundColor="{DynamicResource KineticSurface}"
+                        Stroke="{DynamicResource KineticBorderBrush}"
+                        StrokeThickness="1"
+                        StrokeShape="RoundRectangle 14"
+                        Padding="24,32">
+                    <VerticalStackLayout Spacing="10" HorizontalOptions="Center">
+                        <Label Text="Рекордов пока нет"
+                               TextColor="{DynamicResource KineticText}"
+                               FontSize="18"
+                               FontAttributes="Bold"
+                               HorizontalTextAlignment="Center" />
+                        <Label Text="Добавьте существующие рекорды вручную или проведите тренировку, чтобы приложение зафиксировало ваши максимальные веса."
                                TextColor="{DynamicResource KineticTextSecondary}"
-                               FontSize="13" />
+                               FontSize="13"
+                               HorizontalTextAlignment="Center" />
+                        <Button Text="Добавить рекорд"
+                                Command="{Binding AddManualRecordCommand}"
+                                Style="{StaticResource VoltButton}"
+                                HeightRequest="44"
+                                Padding="18,0"
+                                Margin="0,8,0,0" />
                     </VerticalStackLayout>
-                    <Button Grid.Column="1"
-                            Text="Добавить"
-                            Command="{Binding AddManualRecordCommand}"
-                            Style="{StaticResource VoltButton}"
-                            HeightRequest="40"
-                            Padding="14,0"
-                            FontSize="12" />
-                </Grid>
-            </Border>
+                </Border>
 
-            <!-- Empty View -->
-            <Border IsVisible="{Binding HasNoRecords}"
-                    BackgroundColor="{DynamicResource KineticSurface}"
-                    Stroke="{DynamicResource KineticBorderBrush}"
-                    StrokeThickness="1"
-                    StrokeShape="RoundRectangle 14"
-                    Padding="24,32">
-                <VerticalStackLayout Spacing="10" HorizontalOptions="Center">
-                    <Label Text="Рекордов пока нет"
-                           TextColor="{DynamicResource KineticText}"
-                           FontSize="18"
-                           FontAttributes="Bold"
-                           HorizontalTextAlignment="Center" />
-                    <Label Text="Добавьте существующие рекорды вручную или проведите тренировку, чтобы приложение зафиксировало ваши максимальные веса."
-                           TextColor="{DynamicResource KineticTextSecondary}"
-                           FontSize="13"
-                           HorizontalTextAlignment="Center" />
-                    <Button Text="Добавить рекорд"
-                            Command="{Binding AddManualRecordCommand}"
-                            Style="{StaticResource VoltButton}"
-                            HeightRequest="44"
-                            Padding="18,0"
-                            Margin="0,8,0,0" />
-                </VerticalStackLayout>
-            </Border>
-
-            <!-- Records Grouped by Exercise (BindableLayout on VerticalStackLayout) -->
-            <VerticalStackLayout IsVisible="{Binding HasRecords}"
-                                 BindableLayout.ItemsSource="{Binding GroupedRecords}"
-                                 Spacing="16">
-                <BindableLayout.ItemTemplate>
-                    <DataTemplate x:DataType="vm:ExerciseGroupedRecords">
-                        <Border BackgroundColor="{DynamicResource KineticSurface}"
-                                Stroke="{DynamicResource KineticBorderBrush}"
-                                StrokeThickness="1"
-                                StrokeShape="RoundRectangle 14"
-                                Padding="16">
-                            <VerticalStackLayout Spacing="12">
-
-                                <!-- Exercise Header -->
-                                <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
-                                    <Label Text="{Binding ExerciseName}"
-                                           TextColor="{DynamicResource KineticText}"
-                                           FontSize="17"
-                                           FontAttributes="Bold" />
-                                    <Button Grid.Column="1"
-                                            Text="История"
-                                            Command="{Binding ViewModel.OpenExerciseDetailCommand, Source={x:Reference ThisPage}, x:DataType=pages:PersonalRecordsPage}"
-                                            CommandParameter="{Binding .}"
-                                            Style="{StaticResource SecondaryActionButton}"
-                                            HeightRequest="32"
-                                            Padding="10,0"
-                                            FontSize="11" />
-                                </Grid>
-
-                                <!-- Records List for this Exercise -->
-                                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Records}" Spacing="8">
-                                    <BindableLayout.ItemTemplate>
-                                        <DataTemplate x:DataType="repo:PersonalRecordItem">
-                                            <Border BackgroundColor="{DynamicResource KineticWell}"
-                                                    Stroke="{DynamicResource KineticBorderSubtleBrush}"
-                                                    StrokeShape="RoundRectangle 10"
-                                                    Padding="12,10">
-                                                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" VerticalOptions="Center">
-                                                    <!-- Type Badge -->
-                                                    <Border BackgroundColor="{DynamicResource KineticSurface}"
-                                                            Stroke="{DynamicResource KineticBorderSubtleBrush}"
-                                                            StrokeShape="RoundRectangle 6"
-                                                            Padding="8,3"
-                                                            VerticalOptions="Center">
-                                                        <Label Text="{Binding TypeDisplayName}"
-                                                               TextColor="{DynamicResource KineticVolt}"
-                                                               FontSize="11"
-                                                               FontAttributes="Bold" />
-                                                    </Border>
-
-                                                    <!-- Weight & Reps -->
-                                                    <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
-                                                        <HorizontalStackLayout Spacing="6">
-                                                            <Label Text="{Binding Weight, StringFormat='{0} кг'}"
-                                                                   TextColor="{DynamicResource KineticText}"
-                                                                   FontSize="16"
-                                                                   FontAttributes="Bold" />
-                                                            <Label Text="{Binding Reps, StringFormat='× {0}'}"
-                                                                   TextColor="{DynamicResource KineticTextSecondary}"
-                                                                   FontSize="14"
-                                                                   FontAttributes="Bold"
-                                                                   VerticalOptions="Center" />
-                                                        </HorizontalStackLayout>
-                                                        <Label Text="{Binding AchievedAt, StringFormat='{0:dd.MM.yyyy}'}"
-                                                               TextColor="{DynamicResource KineticTextMuted}"
-                                                               FontSize="11" />
-                                                    </VerticalStackLayout>
-
-                                                    <!-- Source Indicator -->
-                                                    <Label Grid.Column="2"
-                                                           Text="{Binding SourceText}"
-                                                           TextColor="{DynamicResource KineticTextMuted}"
-                                                           FontSize="10"
-                                                           VerticalOptions="Center" />
-
-                                                    <!-- Delete Button -->
-                                                    <Button Grid.Column="3"
-                                                            Text="✕"
-                                                            Style="{StaticResource CompactIconButton}"
-                                                            Command="{Binding ViewModel.DeleteRecordCommand, Source={x:Reference ThisPage}, x:DataType=pages:PersonalRecordsPage}"
-                                                            CommandParameter="{Binding .}"
-                                                            TextColor="{DynamicResource KineticTextMuted}"
-                                                            FontSize="13"
-                                                            WidthRequest="32"
-                                                            HeightRequest="32" />
-                                                </Grid>
-                                            </Border>
-                                        </DataTemplate>
-                                    </BindableLayout.ItemTemplate>
-                                </VerticalStackLayout>
-
-                            </VerticalStackLayout>
-                        </Border>
-                    </DataTemplate>
-                </BindableLayout.ItemTemplate>
             </VerticalStackLayout>
+        </CollectionView.Header>
 
-        </VerticalStackLayout>
-    </ScrollView>
+        <CollectionView.ItemTemplate>
+            <DataTemplate x:DataType="vm:ExerciseGroupedRecords">
+                <Border BackgroundColor="{DynamicResource KineticSurface}"
+                        Stroke="{DynamicResource KineticBorderBrush}"
+                        StrokeThickness="1"
+                        StrokeShape="RoundRectangle 14"
+                        Padding="16"
+                        Margin="16,0,16,16">
+                    <VerticalStackLayout Spacing="12">
+
+                        <!-- Exercise Header -->
+                        <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                            <Label Text="{Binding ExerciseName}"
+                                   TextColor="{DynamicResource KineticText}"
+                                   FontSize="17"
+                                   FontAttributes="Bold" />
+                            <Button Grid.Column="1"
+                                    Text="История"
+                                    Command="{Binding ViewModel.OpenExerciseDetailCommand, Source={x:Reference ThisPage}, x:DataType=pages:PersonalRecordsPage}"
+                                    CommandParameter="{Binding .}"
+                                    Style="{StaticResource SecondaryActionButton}"
+                                    HeightRequest="32"
+                                    Padding="10,0"
+                                    FontSize="11" />
+                        </Grid>
+
+                        <!-- Records List for this Exercise -->
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Records}" Spacing="8">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="repo:PersonalRecordItem">
+                                    <Border BackgroundColor="{DynamicResource KineticWell}"
+                                            Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                            StrokeShape="RoundRectangle 10"
+                                            Padding="12,10">
+                                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" VerticalOptions="Center">
+                                            <!-- Type Badge -->
+                                            <Border BackgroundColor="{DynamicResource KineticSurface}"
+                                                    Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                                    StrokeShape="RoundRectangle 6"
+                                                    Padding="8,3"
+                                                    VerticalOptions="Center">
+                                                <Label Text="{Binding TypeDisplayName}"
+                                                       TextColor="{DynamicResource KineticVolt}"
+                                                       FontSize="11"
+                                                       FontAttributes="Bold" />
+                                            </Border>
+
+                                            <!-- Weight & Reps -->
+                                            <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                                                <HorizontalStackLayout Spacing="6">
+                                                    <Label Text="{Binding Weight, StringFormat='{0} кг'}"
+                                                           TextColor="{DynamicResource KineticText}"
+                                                           FontSize="16"
+                                                           FontAttributes="Bold" />
+                                                    <Label Text="{Binding Reps, StringFormat='× {0}'}"
+                                                           TextColor="{DynamicResource KineticTextSecondary}"
+                                                           FontSize="14"
+                                                           FontAttributes="Bold"
+                                                           VerticalOptions="Center" />
+                                                </HorizontalStackLayout>
+                                                <Label Text="{Binding AchievedAt, StringFormat='{0:dd.MM.yyyy}'}"
+                                                       TextColor="{DynamicResource KineticTextMuted}"
+                                                       FontSize="11" />
+                                            </VerticalStackLayout>
+
+                                            <!-- Source Indicator -->
+                                            <Label Grid.Column="2"
+                                                   Text="{Binding SourceText}"
+                                                   TextColor="{DynamicResource KineticTextMuted}"
+                                                   FontSize="10"
+                                                   VerticalOptions="Center" />
+
+                                            <!-- Delete Button -->
+                                            <Button Grid.Column="3"
+                                                    Text="✕"
+                                                    Style="{StaticResource CompactIconButton}"
+                                                    Command="{Binding ViewModel.DeleteRecordCommand, Source={x:Reference ThisPage}, x:DataType=pages:PersonalRecordsPage}"
+                                                    CommandParameter="{Binding .}"
+                                                    TextColor="{DynamicResource KineticCrimson}"
+                                                    FontSize="13"
+                                                    WidthRequest="32"
+                                                    HeightRequest="32" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+
+                    </VerticalStackLayout>
+                </Border>
+            </DataTemplate>
+        </CollectionView.ItemTemplate>
+
+        <CollectionView.Footer>
+            <BoxView HeightRequest="24" Color="Transparent" />
+        </CollectionView.Footer>
+    </CollectionView>
 </ContentPage>

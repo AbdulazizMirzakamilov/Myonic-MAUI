@@ -178,13 +178,7 @@
                     <Button Text="Убрать из тренировки"
                             Command="{Binding DeleteCommand}"
                             IsVisible="{Binding IsExisting}"
-                            BackgroundColor="{DynamicResource KineticWell}"
-                            TextColor="{DynamicResource KineticCrimson}"
-                            BorderColor="{DynamicResource KineticCrimson}"
-                            BorderWidth="1"
-                            CornerRadius="10"
-                            HeightRequest="44"
-                            FontSize="13" />
+                            Style="{StaticResource DangerActionButton}" />
                 </VerticalStackLayout>
             </Border>
 

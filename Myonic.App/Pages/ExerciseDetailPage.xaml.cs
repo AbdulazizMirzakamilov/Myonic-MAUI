@@ -26,4 +26,19 @@ public partial class ExerciseDetailPage : ContentPage
             System.Diagnostics.Debug.WriteLine($"[ExerciseDetailPage] OnAppearing error: {ex}");
         }
     }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        _viewModel.CancelPendingAiAnalysis();
+    }
+
+    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
+    {
+        base.OnNavigatedFrom(args);
+        if (Navigation?.NavigationStack is { } stack && !stack.Contains(this))
+        {
+            _viewModel.Dispose();
+        }
+    }
 }

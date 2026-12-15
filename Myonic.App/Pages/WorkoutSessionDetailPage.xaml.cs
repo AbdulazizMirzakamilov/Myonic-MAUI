@@ -25,4 +25,19 @@ public partial class WorkoutSessionDetailPage : ContentPage
             System.Diagnostics.Debug.WriteLine($"[WorkoutSessionDetailPage] OnAppearing error: {ex}");
         }
     }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        _viewModel.CancelPendingAiAnalysis();
+    }
+
+    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
+    {
+        base.OnNavigatedFrom(args);
+        if (Navigation?.NavigationStack is { } stack && !stack.Contains(this))
+        {
+            _viewModel.Dispose();
+        }
+    }
 }

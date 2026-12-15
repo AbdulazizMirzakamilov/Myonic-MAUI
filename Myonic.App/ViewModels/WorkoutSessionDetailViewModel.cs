@@ -3,9 +3,12 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Myonic.Core.Analysis;
+using Myonic.Core.Async;
 using Myonic.Core.Repositories;
 using Myonic.Core.Services;
+using Myonic.Core.Time;
 using Myonic.Pages;
+using Myonic.Services;
 
 namespace Myonic.ViewModels;
 
@@ -33,12 +36,15 @@ public sealed class ExercisePlanFactDisplayItem
     public List<SessionSetDisplayItem> Sets { get; init; } = [];
 }
 
-public partial class WorkoutSessionDetailViewModel : ObservableObject, IQueryAttributable
+public partial class WorkoutSessionDetailViewModel : ObservableObject, IQueryAttributable, IDisposable
 {
     private readonly IWorkoutSessionRepository _sessionRepo;
     private readonly IAiAnalysisService _aiAnalysisService;
     private readonly IAiSettingsService _aiSettingsService;
+    private readonly AsyncExecutionGate _navigationGate = new();
     private static readonly CultureInfo RussianCulture = new("ru-RU");
+    private CancellationTokenSource? _aiCts;
+    private bool _isDisposed;
 
     public WorkoutSessionDetailViewModel(
         IWorkoutSessionRepository sessionRepo,
@@ -96,6 +102,12 @@ public partial class WorkoutSessionDetailViewModel : ObservableObject, IQueryAtt
     private bool _isLoading;
 
     [ObservableProperty]
+    private bool _hasLoadError;
+
+    [ObservableProperty]
+    private string _loadErrorMessage = string.Empty;
+
+    [ObservableProperty]
     private bool _isAiAnalyzing;
 
     [ObservableProperty]
@@ -132,17 +144,21 @@ public partial class WorkoutSessionDetailViewModel : ObservableObject, IQueryAtt
         if (SessionId <= 0 || IsLoading) return;
 
         IsLoading = true;
+        HasLoadError = false;
+        LoadErrorMessage = string.Empty;
         try
         {
             var detail = await _sessionRepo.GetSessionDetailAsync(SessionId);
             if (detail == null) return;
 
             Title = string.IsNullOrWhiteSpace(detail.Title) ? "Тренировка" : detail.Title;
-            DateFormatted = detail.StartedAt.ToLocalTime().ToString("d MMMM yyyy, dddd (HH:mm)", RussianCulture);
+            var startedUtc = DateTimeNormalization.NormalizeStorageToUtc(detail.StartedAt);
+            DateFormatted = DateTimeNormalization.ToLocalDisplayTime(startedUtc).ToString("d MMMM yyyy, dddd (HH:mm)", RussianCulture);
 
             if (detail.FinishedAt.HasValue)
             {
-                var duration = detail.FinishedAt.Value - detail.StartedAt;
+                var finishedUtc = DateTimeNormalization.NormalizeStorageToUtc(detail.FinishedAt.Value);
+                var duration = finishedUtc - startedUtc;
                 DurationText = duration.TotalHours >= 1
                     ? $"{(int)duration.TotalHours} ч {duration.Minutes} мин"
                     : $"{duration.Minutes} мин";
@@ -242,6 +258,8 @@ public partial class WorkoutSessionDetailViewModel : ObservableObject, IQueryAtt
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[WorkoutSessionDetailViewModel] LoadAsync error: {ex}");
+            HasLoadError = true;
+            LoadErrorMessage = ShellUiHelper.FormatLoadErrorMessage(ex, "Не удалось загрузить детали тренировки.");
         }
         finally
         {
@@ -250,22 +268,13 @@ public partial class WorkoutSessionDetailViewModel : ObservableObject, IQueryAtt
     }
 
     [RelayCommand]
-    public async Task OpenAiSettingsAsync()
-    {
-        try
-        {
-            await Shell.Current.GoToAsync(nameof(SettingsPage));
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"Navigation error: {ex.Message}");
-        }
-    }
+    public Task OpenAiSettingsAsync() =>
+        ShellUiHelper.SafeGoToAsync(nameof(SettingsPage), gate: _navigationGate, context: "WorkoutSessionDetailViewModel.OpenAiSettings");
 
     [RelayCommand]
     public async Task AnalyzeWorkoutWithAiAsync()
     {
-        if (IsAiAnalyzing) return;
+        if (_isDisposed || IsAiAnalyzing) return;
 
         HasAiError = false;
         AiErrorMessage = null;
@@ -289,9 +298,19 @@ public partial class WorkoutSessionDetailViewModel : ObservableObject, IQueryAtt
         IsAiAnalyzing = true;
         HasAiAnalysis = false;
 
+        var cts = new CancellationTokenSource();
+        var oldCts = Interlocked.Exchange(ref _aiCts, cts);
+        if (oldCts != null)
+        {
+            try { oldCts.Cancel(); } catch (ObjectDisposedException) { }
+            oldCts.Dispose();
+        }
+
         try
         {
-            var result = await _aiAnalysisService.AnalyzeWorkoutSessionAsync(SessionId);
+            var result = await _aiAnalysisService.AnalyzeWorkoutSessionAsync(SessionId, cts.Token);
+            if (_isDisposed || cts.IsCancellationRequested) return;
+
             if (result.IsSuccess)
             {
                 AiAnalysisContent = result.Content ?? string.Empty;
@@ -305,14 +324,43 @@ public partial class WorkoutSessionDetailViewModel : ObservableObject, IQueryAtt
                 AiErrorMessage = result.ErrorMessage ?? "Не удалось сформировать сводку.";
             }
         }
+        catch (OperationCanceledException)
+        {
+            // Navigation away cancelled the in-flight request cleanly.
+        }
         catch (Exception ex)
         {
-            HasAiError = true;
-            AiErrorMessage = $"Ошибка формирования сводки: {ex.Message}";
+            if (!_isDisposed)
+            {
+                HasAiError = true;
+                AiErrorMessage = $"Ошибка формирования сводки: {ex.Message}";
+            }
         }
         finally
         {
+            if (ReferenceEquals(_aiCts, cts))
+            {
+                Interlocked.CompareExchange(ref _aiCts, null, cts);
+            }
+            cts.Dispose();
             IsAiAnalyzing = false;
         }
+    }
+
+    public void CancelPendingAiAnalysis()
+    {
+        var cts = Interlocked.Exchange(ref _aiCts, null);
+        if (cts != null)
+        {
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+            cts.Dispose();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_isDisposed) return;
+        _isDisposed = true;
+        CancelPendingAiAnalysis();
     }
 }

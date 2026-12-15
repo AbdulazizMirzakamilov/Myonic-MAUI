@@ -278,10 +278,7 @@
             <Button Text="Удалить цель"
                     Command="{Binding DeleteCommand}"
                     IsVisible="{Binding IsEditing}"
-                    Style="{StaticResource SecondaryActionButton}"
-                    TextColor="Red"
-                    HeightRequest="44"
-                    FontSize="14" />
+                    Style="{StaticResource DangerActionButton}" />
 
         </VerticalStackLayout>
     </ScrollView>

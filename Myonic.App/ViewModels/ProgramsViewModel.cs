@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Myonic.Core.Async;
 using Myonic.Core.Formatting;
 using Myonic.Core.Repositories;
 using Myonic.Pages;
@@ -57,7 +58,17 @@ public partial class ProgramsViewModel : ObservableObject, IHasActiveWorkoutTrac
     private readonly ITrainingProgramRepository _repository;
     private readonly IWorkoutSessionRepository _sessionRepository;
     private readonly IExerciseRepository? _exerciseRepository;
+    private readonly AsyncExecutionGate _navigationGate = new();
     private bool _isStartingWorkout;
+
+    [ObservableProperty]
+    private bool _isLoading;
+
+    [ObservableProperty]
+    private bool _hasLoadError;
+
+    [ObservableProperty]
+    private string _loadErrorMessage = string.Empty;
 
     [ObservableProperty]
     private bool _hasPrograms;
@@ -87,34 +98,51 @@ public partial class ProgramsViewModel : ObservableObject, IHasActiveWorkoutTrac
     [RelayCommand]
     private async Task LoadAsync()
     {
-        await ActiveWorkoutTracker.RefreshAsync();
-
-        var overviewsTask = _repository.GetAllProgramOverviewsAsync();
-        var exercisesTask = _exerciseRepository != null
-            ? _exerciseRepository.GetAllAsync()
-            : Task.FromResult<IReadOnlyList<Myonic.Core.Models.Exercise>>([]);
-
-        await Task.WhenAll(overviewsTask, exercisesTask);
-
-        var overviews = await overviewsTask;
-        var exercises = await exercisesTask;
-
-        ExercisesCountText = _exerciseRepository != null
-            ? $"{exercises.Count} упр. ›"
-            : "Открыть ›";
-
-        Programs.Clear();
-        foreach (var overview in overviews)
+        IsLoading = true;
+        HasLoadError = false;
+        LoadErrorMessage = string.Empty;
+        try
         {
-            Programs.Add(BuildProgramCard(overview));
-        }
+            await ActiveWorkoutTracker.RefreshAsync();
 
-        HasPrograms = Programs.Count > 0;
-        HasNoPrograms = !HasPrograms;
+            var overviewsTask = _repository.GetAllProgramOverviewsAsync();
+            var exercisesTask = _exerciseRepository != null
+                ? _exerciseRepository.GetAllAsync()
+                : Task.FromResult<IReadOnlyList<Myonic.Core.Models.Exercise>>([]);
+
+            await Task.WhenAll(overviewsTask, exercisesTask);
+
+            var overviews = await overviewsTask;
+            var exercises = await exercisesTask;
+
+            ExercisesCountText = _exerciseRepository != null
+                ? $"{exercises.Count} упр. ›"
+                : "Открыть ›";
+
+            Programs.Clear();
+            foreach (var overview in overviews)
+            {
+                Programs.Add(BuildProgramCard(overview));
+            }
+
+            HasPrograms = Programs.Count > 0;
+            HasNoPrograms = !HasPrograms;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ProgramsViewModel] LoadAsync error: {ex}");
+            HasLoadError = true;
+            LoadErrorMessage = ShellUiHelper.FormatLoadErrorMessage(ex, "Не удалось загрузить программы.");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
     }
 
     [RelayCommand]
-    private Task OpenExercisesAsync() => Shell.Current.GoToAsync(nameof(ExercisesPage));
+    private Task OpenExercisesAsync() =>
+        ShellUiHelper.SafeGoToAsync(nameof(ExercisesPage), gate: _navigationGate, context: "ProgramsViewModel.OpenExercises");
 
     private static ProgramCardItem BuildProgramCard(ProgramDetailOverview overview)
     {
@@ -186,13 +214,17 @@ public partial class ProgramsViewModel : ObservableObject, IHasActiveWorkoutTrac
     }
 
     [RelayCommand]
-    private Task AddAsync() => Shell.Current.GoToAsync(nameof(ProgramEditPage));
+    private Task AddAsync() =>
+        ShellUiHelper.SafeGoToAsync(nameof(ProgramEditPage), gate: _navigationGate, context: "ProgramsViewModel.Add");
 
     [RelayCommand]
     private Task EditProgramAsync(ProgramCardItem? program)
     {
         if (program is null) return Task.CompletedTask;
-        return Shell.Current.GoToAsync($"{nameof(ProgramEditPage)}?id={program.Id}");
+        return ShellUiHelper.SafeGoToAsync(
+            $"{nameof(ProgramEditPage)}?id={program.Id}",
+            gate: _navigationGate,
+            context: "ProgramsViewModel.EditProgram");
     }
 
     [RelayCommand]
@@ -200,20 +232,25 @@ public partial class ProgramsViewModel : ObservableObject, IHasActiveWorkoutTrac
     {
         if (program is null) return Task.CompletedTask;
 
-        return Shell.Current.GoToAsync(
+        return ShellUiHelper.SafeGoToAsync(
             nameof(WorkoutEditPage),
             new Dictionary<string, object>
             {
                 ["programId"] = program.Id,
                 ["defaultName"] = $"День {program.Workouts.Count + 1}"
-            });
+            },
+            gate: _navigationGate,
+            context: "ProgramsViewModel.AddWorkoutToProgram");
     }
 
     [RelayCommand]
     private Task OpenWorkoutAsync(WorkoutDayCardItem? item)
     {
         if (item is null) return Task.CompletedTask;
-        return Shell.Current.GoToAsync($"{nameof(WorkoutEditPage)}?id={item.Id}");
+        return ShellUiHelper.SafeGoToAsync(
+            $"{nameof(WorkoutEditPage)}?id={item.Id}",
+            gate: _navigationGate,
+            context: "ProgramsViewModel.OpenWorkout");
     }
 
     [RelayCommand]
@@ -263,8 +300,9 @@ public partial class ProgramsViewModel : ObservableObject, IHasActiveWorkoutTrac
         {
             Preferences.Set(SelectedProgramPrefKey, programId);
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[ProgramsViewModel] SavePreferredProgramId error: {ex.Message}");
         }
     }
 
@@ -274,8 +312,9 @@ public partial class ProgramsViewModel : ObservableObject, IHasActiveWorkoutTrac
         {
             Preferences.Remove(SelectedProgramPrefKey);
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[ProgramsViewModel] ClearPreferredProgramId error: {ex.Message}");
         }
     }
 }

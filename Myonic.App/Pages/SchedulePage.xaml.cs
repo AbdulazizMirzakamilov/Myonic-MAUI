@@ -19,11 +19,6 @@ public partial class SchedulePage : ContentPage
         BindingContext = _viewModel = viewModel;
         _themeService = themeService ?? IPlatformApplication.Current?.Services?.GetService<IThemeService>();
 
-        if (_themeService != null)
-        {
-            _themeService.ThemeChanged += OnThemeChanged;
-        }
-
         UpdateNavArrowStates();
     }
 
@@ -37,6 +32,12 @@ public partial class SchedulePage : ContentPage
         base.OnAppearing();
         try
         {
+            if (_themeService != null)
+            {
+                _themeService.ThemeChanged -= OnThemeChanged;
+                _themeService.ThemeChanged += OnThemeChanged;
+            }
+
             _viewModel.NotifyAllThemeElements();
             UpdateNavArrowStates();
             await _viewModel.RefreshCalendarAsync();
@@ -45,6 +46,16 @@ public partial class SchedulePage : ContentPage
         {
             System.Diagnostics.Debug.WriteLine($"[SchedulePage] OnAppearing error: {ex}");
         }
+    }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        if (_themeService != null)
+        {
+            _themeService.ThemeChanged -= OnThemeChanged;
+        }
+        _viewModel.CancelPreload();
     }
 
     private async void OnNavArrowTapped(object? sender, TappedEventArgs e)

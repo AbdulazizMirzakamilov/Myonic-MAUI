@@ -12,9 +12,10 @@ public class HapticService : IHapticService
         {
             HapticFeedback.Default.Perform(HapticFeedbackType.Click);
         }
-        catch
+        catch (Exception ex)
         {
             // Fallback for platforms or devices without haptics
+            System.Diagnostics.Debug.WriteLine($"[HapticService] TriggerClick fallback: {ex.Message}");
         }
     }
 
@@ -26,9 +27,10 @@ public class HapticService : IHapticService
         {
             HapticFeedback.Default.Perform(HapticFeedbackType.LongPress);
         }
-        catch
+        catch (Exception ex)
         {
             // Fallback for platforms or devices without haptics
+            System.Diagnostics.Debug.WriteLine($"[HapticService] TriggerClick fallback: {ex.Message}");
         }
     }
 }

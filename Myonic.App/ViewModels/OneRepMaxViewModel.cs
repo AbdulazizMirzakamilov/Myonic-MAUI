@@ -1,8 +1,8 @@
 ﻿using System.Collections.ObjectModel;
-using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Myonic.Core.Calculators;
+using Myonic.Core.Formatting;
 using Myonic.Services;
 
 namespace Myonic.ViewModels;
@@ -23,7 +23,6 @@ public partial class OneRepMaxViewModel : ObservableObject, IHasActiveWorkoutTra
     public OneRepMaxViewModel(Myonic.Services.IActiveWorkoutTracker? activeWorkoutTracker = null)
     {
         ActiveWorkoutTracker = activeWorkoutTracker;
-        _ = ActiveWorkoutTracker?.RefreshAsync();
     }
 
     // --- 1RM Calculation ---
@@ -64,87 +63,93 @@ public partial class OneRepMaxViewModel : ObservableObject, IHasActiveWorkoutTra
     [ObservableProperty]
     private bool _hasPercentResult;
 
+    private readonly Myonic.Core.Async.AsyncExecutionGate _calcGate = new();
+
     [RelayCommand]
-    public async Task CalculateAsync()
+    public Task CalculateAsync()
     {
-        ErrorMessage = null;
-        var cleanWeight = (WeightText ?? string.Empty).Replace(',', '.').Trim();
-
-        if (!double.TryParse(cleanWeight, NumberStyles.Float, CultureInfo.InvariantCulture, out var weight))
+        return _calcGate.TryRunAsync(async () =>
         {
-            HasResult = false;
-            await Shell.Current.DisplayAlertAsync("Ошибка", "Введите числовое значение веса.", "OK");
-            return;
-        }
+            ErrorMessage = null;
 
-        if (weight < MinWeight || weight > MaxWeight)
-        {
-            HasResult = false;
-            await Shell.Current.DisplayAlertAsync("Ограничение по весу", $"Вес должен быть в диапазоне от {MinWeight:0} до {MaxWeight:0} кг.", "OK");
-            return;
-        }
-
-        var reps = SelectedRepsIndex >= 0 && SelectedRepsIndex < RepOptions.Count
-            ? RepOptions[SelectedRepsIndex]
-            : 5;
-
-        try
-        {
-            var result = OneRepMaxCalculator.Calculate(weight, reps);
-
-            FormulaResults.Clear();
-            foreach (var kvp in result.ByFormula)
+            if (!NumberParsingHelper.TryParseDouble(WeightText, out var weight))
             {
-                FormulaResults.Add(new FormulaResultItem
-                {
-                    FormulaName = GetFormulaDisplayName(kvp.Key),
-                    ValueText = $"{kvp.Value:0.#} кг"
-                });
+                HasResult = false;
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", "Введите числовое значение веса.");
+                return;
             }
 
-            var roundedAverage = OneRepMaxCalculator.RoundToPlateStep(result.Average, 2.5);
-            AverageText = $"{roundedAverage:0.#} кг";
-            IsLowAccuracy = result.IsLowAccuracy;
-            HasResult = true;
-        }
-        catch (Exception ex)
-        {
-            HasResult = false;
-            await Shell.Current.DisplayAlertAsync("Ошибка", ex.Message, "OK");
-        }
+            if (weight < MinWeight || weight > MaxWeight)
+            {
+                HasResult = false;
+                await ShellUiHelper.SafeDisplayAlertAsync("Ограничение по весу", $"Вес должен быть в диапазоне от {MinWeight:0} до {MaxWeight:0} кг.");
+                return;
+            }
+
+            var reps = SelectedRepsIndex >= 0 && SelectedRepsIndex < RepOptions.Count
+                ? RepOptions[SelectedRepsIndex]
+                : 5;
+
+            try
+            {
+                var result = OneRepMaxCalculator.Calculate(weight, reps);
+
+                FormulaResults.Clear();
+                foreach (var kvp in result.ByFormula)
+                {
+                    FormulaResults.Add(new FormulaResultItem
+                    {
+                        FormulaName = GetFormulaDisplayName(kvp.Key),
+                        ValueText = $"{kvp.Value:0.#} кг"
+                    });
+                }
+
+                var roundedAverage = OneRepMaxCalculator.RoundToPlateStep(result.Average, 2.5);
+                AverageText = $"{roundedAverage:0.#} кг";
+                IsLowAccuracy = result.IsLowAccuracy;
+                HasResult = true;
+            }
+            catch (Exception ex)
+            {
+                HasResult = false;
+                await Myonic.Services.ShellUiHelper.SafeDisplayAlertAsync("Ошибка", ex.Message);
+            }
+        });
     }
 
     [RelayCommand]
-    public async Task CalculatePercentageAsync()
+    public Task CalculatePercentageAsync()
     {
-        var cleanWeight = (PercentWeightText ?? string.Empty).Replace(',', '.').Trim();
-        if (!double.TryParse(cleanWeight, NumberStyles.Float, CultureInfo.InvariantCulture, out var weight))
+        return _calcGate.TryRunAsync(async () =>
         {
-            HasPercentResult = false;
-            await Shell.Current.DisplayAlertAsync("Ошибка", "Введите базовый вес для расчёта процентов.", "OK");
-            return;
-        }
+            if (!NumberParsingHelper.TryParseDouble(PercentWeightText, out var weight))
+            {
+                HasPercentResult = false;
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", "Введите базовый вес для расчёта процентов.");
+                return;
+            }
 
-        if (weight < MinWeight || weight > MaxWeight)
-        {
-            HasPercentResult = false;
-            await Shell.Current.DisplayAlertAsync("Ограничение по весу", $"Базовый вес должен быть от {MinWeight:0} до {MaxWeight:0} кг.", "OK");
-            return;
-        }
+            if (weight < MinWeight || weight > MaxWeight)
+            {
+                HasPercentResult = false;
+                await ShellUiHelper.SafeDisplayAlertAsync("Ограничение по весу", $"Базовый вес должен быть от {MinWeight:0} до {MaxWeight:0} кг.");
+                return;
+            }
 
-        var cleanPercent = (PercentageText ?? string.Empty).Replace(',', '.').Replace('%', ' ').Trim();
-        if (!double.TryParse(cleanPercent, NumberStyles.Float, CultureInfo.InvariantCulture, out var percent) || percent <= 0 || percent > 150)
-        {
-            HasPercentResult = false;
-            await Shell.Current.DisplayAlertAsync("Ошибка", "Процент должен быть числом от 1 до 150%.", "OK");
-            return;
-        }
+            var cleanPercent = (PercentageText ?? string.Empty).Replace('%', ' ');
+            if (!NumberParsingHelper.TryParseDouble(cleanPercent, out var percent) || percent <= 0 || percent > 150)
+            {
+                HasPercentResult = false;
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", "Процент должен быть числом от 1 до 150%.");
+                return;
+            }
 
-        var calculatedWeight = weight * (percent / 100.0);
+            var calculatedWeight = weight * (percent / 100.0);
 
-        PercentResultText = $"{calculatedWeight:0.##} кг";
-        PercentDetailText = $"{percent:0.#}% от {weight:0.##} кг";
-        HasPercentResult = true;
+            PercentResultText = $"{calculatedWeight:0.##} кг";
+            PercentDetailText = $"{percent:0.#}% от {weight:0.##} кг";
+            HasPercentResult = true;
+        });
     }
 
     private static string GetFormulaDisplayName(OneRepMaxFormula formula) => formula switch

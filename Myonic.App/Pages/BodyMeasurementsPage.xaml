@@ -46,266 +46,273 @@
                     FontSize="12" />
         </Grid>
 
-        <!-- Content -->
-        <ScrollView Grid.Row="1">
-            <VerticalStackLayout Spacing="14">
+        <!-- Virtualized & Paginated Measurements List -->
+        <CollectionView Grid.Row="1"
+                        ItemsSource="{Binding Measurements}"
+                        SelectionMode="None"
+                        RemainingItemsThreshold="5"
+                        RemainingItemsThresholdReachedCommand="{Binding LoadMoreMeasurementsCommand}">
+            <CollectionView.Header>
+                <VerticalStackLayout Spacing="14" Padding="0,0,0,10">
 
-                <!-- Active Workout Banner -->
-                <views:ActiveWorkoutBannerView />
+                    <!-- Active Workout Banner -->
+                    <views:ActiveWorkoutBannerView />
 
-                <!-- Weight Trend Stats Card -->
-                <Border BackgroundColor="{DynamicResource KineticSurface}"
-                        Stroke="{DynamicResource KineticBorderBrush}"
-                        StrokeThickness="1"
-                        StrokeShape="RoundRectangle 16"
-                        Padding="16,14">
-                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-                        <!-- Current Weight -->
-                        <VerticalStackLayout HorizontalOptions="Center" Spacing="3">
-                            <Label Text="{Binding CurrentWeightText}"
-                                   TextColor="{DynamicResource KineticText}"
-                                   FontSize="20"
-                                   FontAttributes="Bold"
-                                   HorizontalTextAlignment="Center" />
-                            <Label Text="ТЕКУЩИЙ"
+                    <views:LoadErrorBannerView HasError="{Binding HasLoadError}"
+                                               ErrorMessage="{Binding LoadErrorMessage}"
+                                               RetryCommand="{Binding LoadCommand}" />
+
+                    <!-- Weight Trend Stats Card -->
+                    <Border BackgroundColor="{DynamicResource KineticSurface}"
+                            Stroke="{DynamicResource KineticBorderBrush}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 16"
+                            Padding="16,14">
+                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                            <!-- Current Weight -->
+                            <VerticalStackLayout HorizontalOptions="Center" Spacing="3">
+                                <Label Text="{Binding CurrentWeightText}"
+                                       TextColor="{DynamicResource KineticText}"
+                                       FontSize="20"
+                                       FontAttributes="Bold"
+                                       HorizontalTextAlignment="Center" />
+                                <Label Text="ТЕКУЩИЙ"
+                                       TextColor="{DynamicResource KineticTextMuted}"
+                                       FontSize="10"
+                                       FontAttributes="Bold"
+                                       HorizontalTextAlignment="Center" />
+                            </VerticalStackLayout>
+
+                            <!-- Delta -->
+                            <VerticalStackLayout Grid.Column="1" HorizontalOptions="Center" Spacing="3">
+                                <Label Text="{Binding DeltaText}"
+                                       TextColor="{DynamicResource KineticVolt}"
+                                       FontSize="20"
+                                       FontAttributes="Bold"
+                                       HorizontalTextAlignment="Center" />
+                                <Label Text="ИЗМЕНЕНИЕ"
+                                       TextColor="{DynamicResource KineticVolt}"
+                                       FontSize="10"
+                                       FontAttributes="Bold"
+                                       HorizontalTextAlignment="Center" />
+                            </VerticalStackLayout>
+
+                            <!-- Min / Max -->
+                            <VerticalStackLayout Grid.Column="2" HorizontalOptions="Center" Spacing="3">
+                                <Label Text="{Binding MinMaxText}"
+                                       TextColor="{DynamicResource KineticText}"
+                                       FontSize="16"
+                                       FontAttributes="Bold"
+                                       HorizontalTextAlignment="Center" />
+                                <Label Text="ДИАПАЗОН"
+                                       TextColor="{DynamicResource KineticTextMuted}"
+                                       FontSize="10"
+                                       FontAttributes="Bold"
+                                       HorizontalTextAlignment="Center" />
+                            </VerticalStackLayout>
+                        </Grid>
+                    </Border>
+
+                    <!-- Weight Chart -->
+                    <Border BackgroundColor="{DynamicResource KineticSurface}"
+                            Stroke="{DynamicResource KineticBorderBrush}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 16"
+                            Padding="12">
+                        <VerticalStackLayout Spacing="10">
+                            <Label Text="ДИНАМИКА ВЕСА"
                                    TextColor="{DynamicResource KineticTextMuted}"
-                                   FontSize="10"
-                                   FontAttributes="Bold"
-                                   HorizontalTextAlignment="Center" />
-                        </VerticalStackLayout>
+                                   FontSize="11"
+                                   FontAttributes="Bold" />
 
-                        <!-- Delta -->
-                        <VerticalStackLayout Grid.Column="1" HorizontalOptions="Center" Spacing="3">
-                            <Label Text="{Binding DeltaText}"
-                                   TextColor="{DynamicResource KineticVolt}"
-                                   FontSize="20"
-                                   FontAttributes="Bold"
-                                   HorizontalTextAlignment="Center" />
-                            <Label Text="ИЗМЕНЕНИЕ"
-                                   TextColor="{DynamicResource KineticVolt}"
-                                   FontSize="10"
-                                   FontAttributes="Bold"
-                                   HorizontalTextAlignment="Center" />
-                        </VerticalStackLayout>
+                            <GraphicsView x:Name="ChartView"
+                                          Drawable="{Binding Drawable}"
+                                          HeightRequest="180"
+                                          HorizontalOptions="Fill"
+                                          InputTransparent="True" />
 
-                        <!-- Min / Max -->
-                        <VerticalStackLayout Grid.Column="2" HorizontalOptions="Center" Spacing="3">
-                            <Label Text="{Binding MinMaxText}"
-                                   TextColor="{DynamicResource KineticText}"
-                                   FontSize="16"
-                                   FontAttributes="Bold"
-                                   HorizontalTextAlignment="Center" />
-                            <Label Text="ДИАПАЗОН"
-                                   TextColor="{DynamicResource KineticTextMuted}"
-                                   FontSize="10"
-                                   FontAttributes="Bold"
-                                   HorizontalTextAlignment="Center" />
-                        </VerticalStackLayout>
-                    </Grid>
-                </Border>
+                            <!-- Period Filter Chips -->
+                            <Border BackgroundColor="{DynamicResource KineticWell}"
+                                    Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 10"
+                                    Padding="3"
+                                    HorizontalOptions="Fill">
+                                <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="4">
+                                    <Border BackgroundColor="{Binding IsPeriod30, Converter={StaticResource SwitcherBgColorConverter}}"
+                                            Stroke="Transparent"
+                                            StrokeThickness="0"
+                                            StrokeShape="RoundRectangle 8"
+                                            Padding="4,6">
+                                        <Border.GestureRecognizers>
+                                            <TapGestureRecognizer Command="{Binding SelectPeriodCommand}" CommandParameter="0" />
+                                        </Border.GestureRecognizers>
+                                        <Label Text="1 мес"
+                                               TextColor="{Binding IsPeriod30, Converter={StaticResource SwitcherTextColorConverter}}"
+                                               FontSize="12"
+                                               FontAttributes="Bold"
+                                               HorizontalTextAlignment="Center"
+                                               VerticalTextAlignment="Center" />
+                                    </Border>
 
-                <!-- Weight Chart -->
-                <Border BackgroundColor="{DynamicResource KineticSurface}"
-                        Stroke="{DynamicResource KineticBorderBrush}"
-                        StrokeThickness="1"
-                        StrokeShape="RoundRectangle 16"
-                        Padding="12">
-                    <VerticalStackLayout Spacing="10">
-                        <Label Text="ДИНАМИКА ВЕСА"
+                                    <Border Grid.Column="1"
+                                            BackgroundColor="{Binding IsPeriod90, Converter={StaticResource SwitcherBgColorConverter}}"
+                                            Stroke="Transparent"
+                                            StrokeThickness="0"
+                                            StrokeShape="RoundRectangle 8"
+                                            Padding="4,6">
+                                        <Border.GestureRecognizers>
+                                            <TapGestureRecognizer Command="{Binding SelectPeriodCommand}" CommandParameter="1" />
+                                        </Border.GestureRecognizers>
+                                        <Label Text="3 мес"
+                                               TextColor="{Binding IsPeriod90, Converter={StaticResource SwitcherTextColorConverter}}"
+                                               FontSize="12"
+                                               FontAttributes="Bold"
+                                               HorizontalTextAlignment="Center"
+                                               VerticalTextAlignment="Center" />
+                                    </Border>
+
+                                    <Border Grid.Column="2"
+                                            BackgroundColor="{Binding IsPeriod180, Converter={StaticResource SwitcherBgColorConverter}}"
+                                            Stroke="Transparent"
+                                            StrokeThickness="0"
+                                            StrokeShape="RoundRectangle 8"
+                                            Padding="4,6">
+                                        <Border.GestureRecognizers>
+                                            <TapGestureRecognizer Command="{Binding SelectPeriodCommand}" CommandParameter="2" />
+                                        </Border.GestureRecognizers>
+                                        <Label Text="6 мес"
+                                               TextColor="{Binding IsPeriod180, Converter={StaticResource SwitcherTextColorConverter}}"
+                                               FontSize="12"
+                                               FontAttributes="Bold"
+                                               HorizontalTextAlignment="Center"
+                                               VerticalTextAlignment="Center" />
+                                    </Border>
+
+                                    <Border Grid.Column="3"
+                                            BackgroundColor="{Binding IsPeriodAll, Converter={StaticResource SwitcherBgColorConverter}}"
+                                            Stroke="Transparent"
+                                            StrokeThickness="0"
+                                            StrokeShape="RoundRectangle 8"
+                                            Padding="4,6">
+                                        <Border.GestureRecognizers>
+                                            <TapGestureRecognizer Command="{Binding SelectPeriodCommand}" CommandParameter="3" />
+                                        </Border.GestureRecognizers>
+                                        <Label Text="Всё"
+                                               TextColor="{Binding IsPeriodAll, Converter={StaticResource SwitcherTextColorConverter}}"
+                                               FontSize="12"
+                                               FontAttributes="Bold"
+                                               HorizontalTextAlignment="Center"
+                                               VerticalTextAlignment="Center" />
+                                    </Border>
+                                </Grid>
+                            </Border>
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <!-- Measurements History Header -->
+                    <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center" Margin="4,4,4,0">
+                        <Label Text="ИСТОРИЯ ЗАМЕРОВ"
                                TextColor="{DynamicResource KineticTextMuted}"
                                FontSize="11"
-                               FontAttributes="Bold" />
-
-                        <GraphicsView x:Name="ChartView"
-                                      Drawable="{Binding Drawable}"
-                                      HeightRequest="180"
-                                      HorizontalOptions="Fill"
-                                      InputTransparent="True" />
-
-                        <!-- Period Filter Chips -->
-                        <Border BackgroundColor="{DynamicResource KineticWell}"
-                                Stroke="{DynamicResource KineticBorderSubtleBrush}"
-                                StrokeThickness="1"
-                                StrokeShape="RoundRectangle 10"
-                                Padding="3"
-                                HorizontalOptions="Center">
-                            <Grid ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="4">
-                                <Border BackgroundColor="{Binding IsPeriod30, Converter={StaticResource SwitcherBgColorConverter}}"
-                                        Stroke="Transparent"
-                                        StrokeThickness="0"
-                                        StrokeShape="RoundRectangle 8"
-                                        Padding="12,6">
-                                    <Border.GestureRecognizers>
-                                        <TapGestureRecognizer Command="{Binding SelectPeriodCommand}" CommandParameter="0" />
-                                    </Border.GestureRecognizers>
-                                    <Label Text="1 мес"
-                                           TextColor="{Binding IsPeriod30, Converter={StaticResource SwitcherTextColorConverter}}"
-                                           FontSize="12"
-                                           FontAttributes="Bold"
-                                           HorizontalTextAlignment="Center"
-                                           VerticalTextAlignment="Center" />
-                                </Border>
-
-                                <Border Grid.Column="1"
-                                        BackgroundColor="{Binding IsPeriod90, Converter={StaticResource SwitcherBgColorConverter}}"
-                                        Stroke="Transparent"
-                                        StrokeThickness="0"
-                                        StrokeShape="RoundRectangle 8"
-                                        Padding="12,6">
-                                    <Border.GestureRecognizers>
-                                        <TapGestureRecognizer Command="{Binding SelectPeriodCommand}" CommandParameter="1" />
-                                    </Border.GestureRecognizers>
-                                    <Label Text="3 мес"
-                                           TextColor="{Binding IsPeriod90, Converter={StaticResource SwitcherTextColorConverter}}"
-                                           FontSize="12"
-                                           FontAttributes="Bold"
-                                           HorizontalTextAlignment="Center"
-                                           VerticalTextAlignment="Center" />
-                                </Border>
-
-                                <Border Grid.Column="2"
-                                        BackgroundColor="{Binding IsPeriod180, Converter={StaticResource SwitcherBgColorConverter}}"
-                                        Stroke="Transparent"
-                                        StrokeThickness="0"
-                                        StrokeShape="RoundRectangle 8"
-                                        Padding="12,6">
-                                    <Border.GestureRecognizers>
-                                        <TapGestureRecognizer Command="{Binding SelectPeriodCommand}" CommandParameter="2" />
-                                    </Border.GestureRecognizers>
-                                    <Label Text="6 мес"
-                                           TextColor="{Binding IsPeriod180, Converter={StaticResource SwitcherTextColorConverter}}"
-                                           FontSize="12"
-                                           FontAttributes="Bold"
-                                           HorizontalTextAlignment="Center"
-                                           VerticalTextAlignment="Center" />
-                                </Border>
-
-                                <Border Grid.Column="3"
-                                        BackgroundColor="{Binding IsPeriodAll, Converter={StaticResource SwitcherBgColorConverter}}"
-                                        Stroke="Transparent"
-                                        StrokeThickness="0"
-                                        StrokeShape="RoundRectangle 8"
-                                        Padding="12,6">
-                                    <Border.GestureRecognizers>
-                                        <TapGestureRecognizer Command="{Binding SelectPeriodCommand}" CommandParameter="3" />
-                                    </Border.GestureRecognizers>
-                                    <Label Text="Всё"
-                                           TextColor="{Binding IsPeriodAll, Converter={StaticResource SwitcherTextColorConverter}}"
-                                           FontSize="12"
-                                           FontAttributes="Bold"
-                                           HorizontalTextAlignment="Center"
-                                           VerticalTextAlignment="Center" />
-                                </Border>
-                            </Grid>
-                        </Border>
-                    </VerticalStackLayout>
-                </Border>
-
-                <!-- Measurements History Header -->
-                <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center" Margin="4,4,4,0">
-                    <Label Text="ИСТОРИЯ ЗАМЕРОВ"
-                           TextColor="{DynamicResource KineticTextMuted}"
-                           FontSize="11"
-                           FontAttributes="Bold"
-                           VerticalOptions="Center" />
-                    <Label Grid.Column="1"
-                           Text="{Binding MeasurementsCountText}"
-                           TextColor="{DynamicResource KineticTextMuted}"
-                           FontSize="12"
-                           VerticalOptions="Center" />
-                </Grid>
-
-                <!-- Empty State -->
-                <Border BackgroundColor="{DynamicResource KineticSurface}"
-                        Stroke="{DynamicResource KineticBorderBrush}"
-                        StrokeThickness="1"
-                        StrokeShape="RoundRectangle 16"
-                        Padding="24,36"
-                        IsVisible="{Binding HasNoMeasurements}">
-                    <VerticalStackLayout Spacing="10" HorizontalOptions="Center">
-                        <Label Text="Замеров пока нет"
-                               TextColor="{DynamicResource KineticText}"
-                               FontSize="17"
                                FontAttributes="Bold"
-                               HorizontalTextAlignment="Center" />
-                        <Label Text="Добавьте первый замер, чтобы отслеживать динамику веса и объёмов тела."
+                               VerticalOptions="Center" />
+                        <Label Grid.Column="1"
+                               Text="{Binding MeasurementsCountText}"
                                TextColor="{DynamicResource KineticTextMuted}"
-                               FontSize="13"
-                               HorizontalTextAlignment="Center" />
-                        <Button Text="Добавить замер"
-                                Command="{Binding AddCommand}"
-                                Style="{StaticResource VoltButton}"
-                                HeightRequest="44"
-                                Padding="18,0"
-                                Margin="0,8,0,0"
-                                FontSize="13" />
-                    </VerticalStackLayout>
-                </Border>
+                               FontSize="12"
+                               VerticalOptions="Center" />
+                    </Grid>
 
-                <!-- Measurements List -->
-                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Measurements}"
-                                     Spacing="6"
-                                     IsVisible="{Binding HasMeasurements}">
-                    <BindableLayout.ItemTemplate>
-                        <DataTemplate x:DataType="vm:MeasurementListItem">
-                            <Border BackgroundColor="{DynamicResource KineticSurface}"
-                                    Stroke="{DynamicResource KineticBorderBrush}"
-                                    StrokeThickness="1"
-                                    StrokeShape="RoundRectangle 14"
-                                    Padding="14,12">
-                                <Border.GestureRecognizers>
-                                    <TapGestureRecognizer
-                                        Command="{Binding ViewModel.EditCommand, Source={x:Reference ThisPage}, x:DataType=pages:BodyMeasurementsPage}"
-                                        CommandParameter="{Binding .}" />
-                                </Border.GestureRecognizers>
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
-                                    <!-- Date + Weight + Delta -->
-                                    <VerticalStackLayout VerticalOptions="Center" Spacing="2">
-                                        <Label Text="{Binding DateText}"
-                                               TextColor="{DynamicResource KineticTextMuted}"
-                                               FontSize="11" />
-                                        <HorizontalStackLayout Spacing="8">
-                                            <Label Text="{Binding WeightText}"
-                                                   TextColor="{DynamicResource KineticText}"
-                                                   FontSize="16"
-                                                   FontAttributes="Bold"
-                                                   VerticalOptions="Center" />
-                                            <Border BackgroundColor="{DynamicResource KineticWell}"
-                                                    Stroke="{DynamicResource KineticBorderSubtleBrush}"
-                                                    StrokeThickness="1"
-                                                    StrokeShape="RoundRectangle 6"
-                                                    Padding="6,2"
-                                                    IsVisible="{Binding DeltaText, Converter={StaticResource IsNotNullOrEmptyConverter}}">
-                                                <Label Text="{Binding DeltaText}"
-                                                       TextColor="{DynamicResource KineticVolt}"
-                                                       FontSize="11"
-                                                       FontAttributes="Bold" />
-                                            </Border>
-                                        </HorizontalStackLayout>
-                                    </VerticalStackLayout>
+                    <!-- Empty State -->
+                    <Border BackgroundColor="{DynamicResource KineticSurface}"
+                            Stroke="{DynamicResource KineticBorderBrush}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 16"
+                            Padding="24,36"
+                            IsVisible="{Binding HasNoMeasurements}">
+                        <VerticalStackLayout Spacing="10" HorizontalOptions="Center">
+                            <Label Text="Замеров пока нет"
+                                   TextColor="{DynamicResource KineticText}"
+                                   FontSize="17"
+                                   FontAttributes="Bold"
+                                   HorizontalTextAlignment="Center" />
+                            <Label Text="Добавьте первый замер, чтобы отслеживать динамику веса и объёмов тела."
+                                   TextColor="{DynamicResource KineticTextMuted}"
+                                   FontSize="13"
+                                   HorizontalTextAlignment="Center" />
+                            <Button Text="Добавить замер"
+                                    Command="{Binding AddCommand}"
+                                    Style="{StaticResource VoltButton}"
+                                    HeightRequest="44"
+                                    Padding="18,0"
+                                    Margin="0,8,0,0"
+                                    FontSize="13" />
+                        </VerticalStackLayout>
+                    </Border>
 
-                                    <!-- Body fat badge -->
-                                    <Border Grid.Column="1"
-                                            BackgroundColor="{DynamicResource KineticWell}"
+                </VerticalStackLayout>
+            </CollectionView.Header>
+
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="vm:MeasurementListItem">
+                    <Border BackgroundColor="{DynamicResource KineticSurface}"
+                            Stroke="{DynamicResource KineticBorderBrush}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 14"
+                            Padding="14,12"
+                            Margin="0,0,0,6">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer
+                                Command="{Binding ViewModel.EditCommand, Source={x:Reference ThisPage}, x:DataType=pages:BodyMeasurementsPage}"
+                                CommandParameter="{Binding .}" />
+                        </Border.GestureRecognizers>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
+                            <!-- Date + Weight + Delta -->
+                            <VerticalStackLayout VerticalOptions="Center" Spacing="2">
+                                <Label Text="{Binding DateText}"
+                                       TextColor="{DynamicResource KineticTextMuted}"
+                                       FontSize="11" />
+                                <FlexLayout Wrap="Wrap" Direction="Row" AlignItems="Center" JustifyContent="Start">
+                                    <Label Text="{Binding WeightText}"
+                                           TextColor="{DynamicResource KineticText}"
+                                           FontSize="16"
+                                           FontAttributes="Bold"
+                                           Margin="0,2,8,2" />
+                                    <Border BackgroundColor="{DynamicResource KineticWell}"
                                             Stroke="{DynamicResource KineticBorderSubtleBrush}"
                                             StrokeThickness="1"
-                                            StrokeShape="RoundRectangle 8"
-                                            Padding="8,3"
-                                            VerticalOptions="Center"
-                                            IsVisible="{Binding HasBodyFat}">
-                                        <Label Text="{Binding BodyFatText}"
+                                            StrokeShape="RoundRectangle 6"
+                                            Padding="6,2"
+                                            Margin="0,2,0,2"
+                                            IsVisible="{Binding DeltaText, Converter={StaticResource IsNotNullOrEmptyConverter}}">
+                                        <Label Text="{Binding DeltaText}"
                                                TextColor="{DynamicResource KineticVolt}"
                                                FontSize="11"
                                                FontAttributes="Bold" />
                                     </Border>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </BindableLayout.ItemTemplate>
-                </VerticalStackLayout>
+                                </FlexLayout>
+                            </VerticalStackLayout>
 
-            </VerticalStackLayout>
-        </ScrollView>
+                            <!-- Body fat badge -->
+                            <Border Grid.Column="1"
+                                    BackgroundColor="{DynamicResource KineticWell}"
+                                    Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 8"
+                                    Padding="8,3"
+                                    VerticalOptions="Center"
+                                    IsVisible="{Binding HasBodyFat}">
+                                <Label Text="{Binding BodyFatText}"
+                                       TextColor="{DynamicResource KineticVolt}"
+                                       FontSize="11"
+                                       FontAttributes="Bold" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
 
     </Grid>
 </ContentPage>

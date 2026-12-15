@@ -2,6 +2,7 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:vm="clr-namespace:Myonic.ViewModels"
+             xmlns:views="clr-namespace:Myonic.Views"
              xmlns:pages="clr-namespace:Myonic.Pages"
              x:Class="Myonic.Pages.ActiveWorkoutPage"
              x:DataType="vm:ActiveWorkoutViewModel"
@@ -11,6 +12,10 @@
 
     <ScrollView>
         <VerticalStackLayout Padding="16,14,16,40" Spacing="16">
+
+            <views:LoadErrorBannerView HasError="{Binding HasLoadError}"
+                                       ErrorMessage="{Binding LoadErrorMessage}"
+                                       RetryCommand="{Binding LoadSessionCommand}" />
 
             <!-- Top Session Status Bar -->
             <Border BackgroundColor="{DynamicResource KineticSurface}"
@@ -70,10 +75,12 @@
                                         <Label Text="{Binding ExerciseName}"
                                                TextColor="{DynamicResource KineticVolt}"
                                                FontSize="17"
-                                               FontAttributes="Bold" />
+                                               FontAttributes="Bold"
+                                               LineBreakMode="WordWrap" />
                                         <Label Text="{Binding PlanText}"
                                                TextColor="{DynamicResource KineticTextSecondary}"
-                                               FontSize="13" />
+                                               FontSize="13"
+                                               LineBreakMode="WordWrap" />
                                     </VerticalStackLayout>
 
                                     <HorizontalStackLayout Grid.Column="1" Spacing="6" VerticalOptions="Center">
@@ -92,7 +99,7 @@
                                                 Command="{Binding ViewModel.RemoveExerciseCommand, Source={x:Reference ThisPage}, x:DataType=pages:ActiveWorkoutPage}"
                                                 CommandParameter="{Binding .}"
                                                 BackgroundColor="{DynamicResource KineticWell}"
-                                                TextColor="{DynamicResource KineticTextMuted}"
+                                                TextColor="{DynamicResource KineticCrimson}"
                                                 BorderColor="{DynamicResource KineticBorderSubtle}"
                                                 BorderWidth="1"
                                                 CornerRadius="8"
@@ -117,6 +124,7 @@
                                                            TextColor="{DynamicResource KineticText}"
                                                            FontSize="14"
                                                            FontAttributes="Bold"
+                                                           LineBreakMode="WordWrap"
                                                            VerticalOptions="Center" />
                                                     <Border Grid.Column="1"
                                                             IsVisible="{Binding IsPr}"
@@ -196,13 +204,8 @@
             <!-- Discard button -->
             <Button Text="Отменить тренировку"
                     Command="{Binding DiscardSessionCommand}"
-                    BackgroundColor="{DynamicResource KineticWell}"
-                    TextColor="{DynamicResource KineticCrimson}"
-                    BorderColor="{DynamicResource KineticCrimson}"
-                    BorderWidth="1"
-                    CornerRadius="10"
+                    Style="{StaticResource DangerActionButton}"
                     HeightRequest="46"
-                    FontSize="14"
                     Margin="0,8,0,0" />
 
         </VerticalStackLayout>

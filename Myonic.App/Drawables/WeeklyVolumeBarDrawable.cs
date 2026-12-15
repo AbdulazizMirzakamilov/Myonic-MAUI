@@ -28,13 +28,20 @@ public class WeeklyVolumeBarDrawable : IDrawable
             canvas.Antialias = true;
             canvas.Font = Microsoft.Maui.Graphics.Font.Default;
 
-            if (Points.Count == 0 || Points.All(p => p.VolumeKg <= 0))
+            double maxVol = 0;
+            for (int i = 0; i < Points.Count; i++)
+            {
+                if (Points[i].VolumeKg > maxVol)
+                    maxVol = Points[i].VolumeKg;
+            }
+
+            if (Points.Count == 0 || maxVol <= 0)
             {
                 DrawEmptyState(canvas, w, h);
                 return;
             }
 
-            DrawBars(canvas, w, h);
+            DrawBars(canvas, w, h, maxVol);
         }
         catch (Exception ex)
         {
@@ -49,7 +56,7 @@ public class WeeklyVolumeBarDrawable : IDrawable
         canvas.DrawString("Нет данных о тренировочном объёме за этот период", 0, 0, w, h, HorizontalAlignment.Center, VerticalAlignment.Center);
     }
 
-    private void DrawBars(ICanvas canvas, float w, float h)
+    private void DrawBars(ICanvas canvas, float w, float h, double maxVol)
     {
         const float padTop = 26;
         const float padBottom = 26;
@@ -60,7 +67,6 @@ public class WeeklyVolumeBarDrawable : IDrawable
         float plotH = h - padTop - padBottom;
         if (plotW <= 0 || plotH <= 0) return;
 
-        double maxVol = Points.Max(p => p.VolumeKg);
         if (maxVol <= 0) maxVol = 1.0;
 
         // Baseline grid line
@@ -127,11 +133,11 @@ public class WeeklyVolumeBarDrawable : IDrawable
     private void ApplyThemeColors()
     {
         bool isDark = ChartThemeColors.IsDarkTheme;
-        BarColor = ChartThemeColors.GetColor("KineticVolt", isDark ? Color.FromArgb("#16C7C7") : Color.FromArgb("#06474A"));
-        PeakBarColor = ChartThemeColors.GetColor("KineticAccent", Color.FromArgb("#16C7C7"));
-        EmptyBarColor = ChartThemeColors.GetColor("KineticWell", isDark ? Color.FromArgb("#0B4A4D") : Color.FromArgb("#E8FAF8"));
-        GridColor = ChartThemeColors.GetColor("KineticBorder", isDark ? Color.FromArgb("#165A5D") : Color.FromArgb("#E6ECEA"));
-        TextColor = ChartThemeColors.GetColor("KineticTextMuted", Color.FromArgb("#849391"));
-        ValueTextColor = ChartThemeColors.GetColor("KineticText", isDark ? Color.FromArgb("#F2F7F6") : Color.FromArgb("#102E2D"));
+        BarColor = ChartThemeColors.GetColor("KineticVolt", isDark ? ChartThemeColors.FallbackVoltDark : ChartThemeColors.FallbackVoltLight);
+        PeakBarColor = ChartThemeColors.GetColor("KineticAccent", ChartThemeColors.FallbackAccent);
+        EmptyBarColor = ChartThemeColors.GetColor("KineticWell", isDark ? ChartThemeColors.FallbackWellDark : ChartThemeColors.FallbackWellLight);
+        GridColor = ChartThemeColors.GetColor("KineticBorder", isDark ? ChartThemeColors.FallbackBorderDark : ChartThemeColors.FallbackBorderLight);
+        TextColor = ChartThemeColors.GetColor("KineticTextMuted", ChartThemeColors.FallbackMuted);
+        ValueTextColor = ChartThemeColors.GetColor("KineticText", isDark ? ChartThemeColors.FallbackTextDark : ChartThemeColors.FallbackTextLight);
     }
 }

@@ -5,6 +5,8 @@ namespace Myonic.Drawables;
 
 public class WeeklyFrequencyDrawable : IDrawable
 {
+    private static readonly float[] AverageDashPattern = [4f, 4f];
+
     public List<WeeklyVolumePoint> Points { get; set; } = [];
 
     public Color BarColor { get; set; } = Color.FromArgb("#16C7C7");
@@ -28,13 +30,22 @@ public class WeeklyFrequencyDrawable : IDrawable
             canvas.Antialias = true;
             canvas.Font = Microsoft.Maui.Graphics.Font.Default;
 
-            if (Points.Count == 0 || Points.All(p => p.WorkoutsCount <= 0))
+            int maxRaw = 0;
+            int totalWorkouts = 0;
+            for (int i = 0; i < Points.Count; i++)
+            {
+                int wc = Points[i].WorkoutsCount;
+                if (wc > maxRaw) maxRaw = wc;
+                totalWorkouts += wc;
+            }
+
+            if (Points.Count == 0 || maxRaw <= 0)
             {
                 DrawEmptyState(canvas, w, h);
                 return;
             }
 
-            DrawFrequency(canvas, w, h);
+            DrawFrequency(canvas, w, h, maxRaw, totalWorkouts);
         }
         catch (Exception ex)
         {
@@ -49,7 +60,7 @@ public class WeeklyFrequencyDrawable : IDrawable
         canvas.DrawString("Нет данных о частоте тренировок за этот период", 0, 0, w, h, HorizontalAlignment.Center, VerticalAlignment.Center);
     }
 
-    private void DrawFrequency(ICanvas canvas, float w, float h)
+    private void DrawFrequency(ICanvas canvas, float w, float h, int maxCount, int totalWorkouts)
     {
         const float padTop = 24;
         const float padBottom = 26;
@@ -60,10 +71,9 @@ public class WeeklyFrequencyDrawable : IDrawable
         float plotH = h - padTop - padBottom;
         if (plotW <= 0 || plotH <= 0) return;
 
-        int maxCount = Points.Max(p => p.WorkoutsCount);
         if (maxCount < 4) maxCount = 4; // visual headroom for at least 4/week
 
-        double avgCount = Points.Count > 0 ? Points.Average(p => p.WorkoutsCount) : 0;
+        double avgCount = Points.Count > 0 ? totalWorkouts / (double)Points.Count : 0;
 
         float baselineY = h - padBottom;
         canvas.StrokeColor = GridColor;
@@ -120,7 +130,7 @@ public class WeeklyFrequencyDrawable : IDrawable
             float avgY = baselineY - (float)((avgCount / maxCount) * (plotH - 6));
             canvas.StrokeColor = AvgLineColor;
             canvas.StrokeSize = 1.5f;
-            canvas.StrokeDashPattern = [4, 4];
+            canvas.StrokeDashPattern = AverageDashPattern;
             canvas.DrawLine(padLeft, avgY, w - padRight, avgY);
             canvas.StrokeDashPattern = null;
 
@@ -133,11 +143,11 @@ public class WeeklyFrequencyDrawable : IDrawable
     private void ApplyThemeColors()
     {
         bool isDark = ChartThemeColors.IsDarkTheme;
-        BarColor = ChartThemeColors.GetColor("KineticAccent", Color.FromArgb("#16C7C7"));
-        EmptyBarColor = ChartThemeColors.GetColor("KineticWell", isDark ? Color.FromArgb("#0B4A4D") : Color.FromArgb("#E8FAF8"));
-        GridColor = ChartThemeColors.GetColor("KineticBorder", isDark ? Color.FromArgb("#165A5D") : Color.FromArgb("#E6ECEA"));
-        AvgLineColor = ChartThemeColors.GetColor("KineticVolt", isDark ? Color.FromArgb("#16C7C7") : Color.FromArgb("#06474A"));
-        TextColor = ChartThemeColors.GetColor("KineticTextMuted", Color.FromArgb("#849391"));
-        ValueTextColor = ChartThemeColors.GetColor("KineticText", isDark ? Color.FromArgb("#F2F7F6") : Color.FromArgb("#102E2D"));
+        BarColor = ChartThemeColors.GetColor("KineticAccent", ChartThemeColors.FallbackAccent);
+        EmptyBarColor = ChartThemeColors.GetColor("KineticWell", isDark ? ChartThemeColors.FallbackWellDark : ChartThemeColors.FallbackWellLight);
+        GridColor = ChartThemeColors.GetColor("KineticBorder", isDark ? ChartThemeColors.FallbackBorderDark : ChartThemeColors.FallbackBorderLight);
+        AvgLineColor = ChartThemeColors.GetColor("KineticVolt", isDark ? ChartThemeColors.FallbackVoltDark : ChartThemeColors.FallbackVoltLight);
+        TextColor = ChartThemeColors.GetColor("KineticTextMuted", ChartThemeColors.FallbackMuted);
+        ValueTextColor = ChartThemeColors.GetColor("KineticText", isDark ? ChartThemeColors.FallbackTextDark : ChartThemeColors.FallbackTextLight);
     }
 }

@@ -4,7 +4,7 @@ using Myonic.Core.Services;
 
 namespace Myonic.Services;
 
-public class AiSettingsService : IAiSettingsService
+public class AiSettingsService : IAiSettingsService, IDisposable
 {
     private const string ProviderPref = "ai_provider";
     public const string SecureApiKey = "secure_ai_api_key";
@@ -164,26 +164,22 @@ public class AiSettingsService : IAiSettingsService
         {
             model = _preferences.Get(LegacyModelPref, string.Empty);
         }
-        if (string.IsNullOrWhiteSpace(model))
+
+        var provider = Provider;
+        var normalized = AiProviderDefaults.NormalizeModel(provider, model);
+
+        if (!string.Equals(model?.Trim(), normalized, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(model))
         {
-            var defaults = AiProviderDefaults.GetDefaultModels(Provider);
-            return defaults.Count > 0 ? defaults[0] : "gemini-2.5-flash";
+            _preferences.Set(ModelPref, normalized);
         }
-        return model;
+
+        return normalized;
     }
 
     public void SaveSelectedModel(string modelName)
     {
-        if (string.IsNullOrWhiteSpace(modelName))
-        {
-            var defaults = AiProviderDefaults.GetDefaultModels(Provider);
-            var def = defaults.Count > 0 ? defaults[0] : "gemini-2.5-flash";
-            _preferences.Set(ModelPref, def);
-        }
-        else
-        {
-            _preferences.Set(ModelPref, modelName.Trim());
-        }
+        var normalized = AiProviderDefaults.NormalizeModel(Provider, modelName);
+        _preferences.Set(ModelPref, normalized);
     }
 
     public string GetBaseUrl()
@@ -213,5 +209,10 @@ public class AiSettingsService : IAiSettingsService
     public IReadOnlyList<string> GetModelsForProvider(AiProviderType provider)
     {
         return AiProviderDefaults.GetDefaultModels(provider);
+    }
+
+    public void Dispose()
+    {
+        _lock.Dispose();
     }
 }

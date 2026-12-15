@@ -2,6 +2,7 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:vm="clr-namespace:Myonic.ViewModels"
+             xmlns:views="clr-namespace:Myonic.Views"
              x:Class="Myonic.Pages.WorkoutSessionDetailPage"
              x:DataType="vm:WorkoutSessionDetailViewModel"
              Title="Итоги тренировки"
@@ -9,6 +10,10 @@
 
     <ScrollView>
         <VerticalStackLayout Padding="16,14,16,40" Spacing="16">
+
+            <views:LoadErrorBannerView HasError="{Binding HasLoadError}"
+                                       ErrorMessage="{Binding LoadErrorMessage}"
+                                       RetryCommand="{Binding LoadCommand}" />
 
             <!-- Workout Overview Card -->
             <Border BackgroundColor="{DynamicResource KineticSurface}"
@@ -196,11 +201,12 @@
                             <VerticalStackLayout Spacing="10">
 
                                 <!-- Exercise Header & Compliance Badge -->
-                                <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalOptions="Center">
                                     <Label Text="{Binding ExerciseName}"
                                            TextColor="{DynamicResource KineticText}"
                                            FontSize="17"
-                                           FontAttributes="Bold" />
+                                           FontAttributes="Bold"
+                                           LineBreakMode="WordWrap" />
                                     <Border Grid.Column="1"
                                             BackgroundColor="{DynamicResource KineticWell}"
                                             Stroke="{DynamicResource KineticBorderSubtleBrush}"
@@ -225,33 +231,34 @@
                                         Stroke="{DynamicResource KineticBorderSubtleBrush}"
                                         StrokeShape="RoundRectangle 8"
                                         Padding="10,8">
-                                    <VerticalStackLayout Spacing="6">
+                                    <VerticalStackLayout Spacing="8">
                                         <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-                                            <HorizontalStackLayout Spacing="4">
-                                                <Label Text="Сетов:" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" />
-                                                <Label Text="{Binding SetsComparisonText}" TextColor="{DynamicResource KineticText}" FontSize="12" FontAttributes="Bold" />
-                                            </HorizontalStackLayout>
-                                            <HorizontalStackLayout Grid.Column="1" Spacing="4">
-                                                <Label Text="Повторов:" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" />
-                                                <Label Text="{Binding RepsComparisonText}" TextColor="{DynamicResource KineticText}" FontSize="12" FontAttributes="Bold" />
-                                            </HorizontalStackLayout>
+                                            <VerticalStackLayout Spacing="1">
+                                                <Label Text="Сетов" TextColor="{DynamicResource KineticTextMuted}" FontSize="11" />
+                                                <Label Text="{Binding SetsComparisonText}" TextColor="{DynamicResource KineticText}" FontSize="12" FontAttributes="Bold" LineBreakMode="WordWrap" />
+                                            </VerticalStackLayout>
+                                            <VerticalStackLayout Grid.Column="1" Spacing="1">
+                                                <Label Text="Повторов" TextColor="{DynamicResource KineticTextMuted}" FontSize="11" />
+                                                <Label Text="{Binding RepsComparisonText}" TextColor="{DynamicResource KineticText}" FontSize="12" FontAttributes="Bold" LineBreakMode="WordWrap" />
+                                            </VerticalStackLayout>
                                         </Grid>
 
                                         <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-                                            <HorizontalStackLayout Spacing="4">
-                                                <Label Text="Вес:" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" />
-                                                <Label Text="{Binding WeightComparisonText}" TextColor="{DynamicResource KineticText}" FontSize="12" FontAttributes="Bold" />
-                                            </HorizontalStackLayout>
-                                            <HorizontalStackLayout Grid.Column="1" Spacing="4">
-                                                <Label Text="Объём:" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" />
-                                                <Label Text="{Binding VolumeComparisonText}" TextColor="{DynamicResource KineticVolt}" FontSize="12" FontAttributes="Bold" />
-                                            </HorizontalStackLayout>
+                                            <VerticalStackLayout Spacing="1">
+                                                <Label Text="Вес" TextColor="{DynamicResource KineticTextMuted}" FontSize="11" />
+                                                <Label Text="{Binding WeightComparisonText}" TextColor="{DynamicResource KineticText}" FontSize="12" FontAttributes="Bold" LineBreakMode="WordWrap" />
+                                            </VerticalStackLayout>
+                                            <VerticalStackLayout Grid.Column="1" Spacing="1">
+                                                <Label Text="Объём" TextColor="{DynamicResource KineticTextMuted}" FontSize="11" />
+                                                <Label Text="{Binding VolumeComparisonText}" TextColor="{DynamicResource KineticVolt}" FontSize="12" FontAttributes="Bold" LineBreakMode="WordWrap" />
+                                            </VerticalStackLayout>
                                         </Grid>
 
                                         <Label Text="{Binding RpeComparisonText}"
                                                IsVisible="{Binding HasRpeComparison}"
                                                TextColor="{DynamicResource KineticIceBlue}"
-                                               FontSize="11" />
+                                               FontSize="11"
+                                               LineBreakMode="WordWrap" />
                                     </VerticalStackLayout>
                                 </Border>
 

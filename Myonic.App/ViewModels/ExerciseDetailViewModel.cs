@@ -2,10 +2,13 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Myonic.Core.Async;
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
 using Myonic.Core.Services;
+using Myonic.Core.Time;
 using Myonic.Pages;
+using Myonic.Services;
 
 namespace Myonic.ViewModels;
 
@@ -25,14 +28,21 @@ public sealed class ExerciseHistorySessionDisplayItem
     public List<ExerciseHistorySetDisplayItem> Sets { get; init; } = [];
 }
 
-public partial class ExerciseDetailViewModel : ObservableObject, IQueryAttributable
+public partial class ExerciseDetailViewModel : ObservableObject, IQueryAttributable, IDisposable
 {
+    private const int SessionsPageSize = 15;
     private readonly IWorkoutSessionRepository _sessionRepo;
     private readonly IPersonalRecordRepository _prRepo;
     private readonly IAiAnalysisService _aiAnalysisService;
     private readonly IAiSettingsService _aiSettingsService;
     private readonly IExerciseRepository _exerciseRepo;
+    private readonly AsyncExecutionGate _navigationGate = new();
     private static readonly CultureInfo RussianCulture = new("ru-RU");
+    private IReadOnlyList<ExerciseHistoryItem> _allHistorySessions = [];
+    private int _loadedSessionsCount;
+    private bool _isModifyingRecord;
+    private CancellationTokenSource? _aiCts;
+    private bool _isDisposed;
 
     public ExerciseDetailViewModel(
         IWorkoutSessionRepository sessionRepo,
@@ -100,6 +110,12 @@ public partial class ExerciseDetailViewModel : ObservableObject, IQueryAttributa
     private bool _isLoading;
 
     [ObservableProperty]
+    private bool _hasLoadError;
+
+    [ObservableProperty]
+    private string _loadErrorMessage = string.Empty;
+
+    [ObservableProperty]
     private bool _isAiAnalyzing;
 
     [ObservableProperty]
@@ -137,10 +153,19 @@ public partial class ExerciseDetailViewModel : ObservableObject, IQueryAttributa
         if (ExerciseId <= 0 || IsLoading) return;
 
         IsLoading = true;
+        HasLoadError = false;
+        LoadErrorMessage = string.Empty;
         try
         {
-            var summary = await _sessionRepo.GetExerciseHistoryAsync(ExerciseId);
-            var exercise = await _exerciseRepo.GetByIdAsync(ExerciseId);
+            var summaryTask = _sessionRepo.GetExerciseHistoryAsync(ExerciseId);
+            var exerciseTask = _exerciseRepo.GetByIdAsync(ExerciseId);
+            var recordsTask = _prRepo.GetByExerciseAsync(ExerciseId);
+
+            await Task.WhenAll(summaryTask, exerciseTask, recordsTask);
+
+            var summary = await summaryTask;
+            var exercise = await exerciseTask;
+            var records = await recordsTask;
 
             ExerciseName = summary.ExerciseName;
             ExerciseTypeText = summary.ExerciseType.ToDisplayText();
@@ -171,45 +196,23 @@ public partial class ExerciseDetailViewModel : ObservableObject, IQueryAttributa
             HasHistory = summary.Sessions.Count > 0;
             HasNoHistory = !HasHistory;
 
+            _allHistorySessions = summary.Sessions;
+            _loadedSessionsCount = 0;
             Sessions.Clear();
-            foreach (var s in summary.Sessions)
-            {
-                var setItems = new List<ExerciseHistorySetDisplayItem>();
-                foreach (var set in s.Sets)
-                {
-                    var rpeText = set.Rpe.HasValue ? $" @ RPE {set.Rpe.Value:0.#}" : string.Empty;
-                    var est1RmText = set.Estimated1Rm > 0 ? $"1ПМ ~ {set.Estimated1Rm} кг" : string.Empty;
+            LoadMoreSessions();
 
-                    setItems.Add(new ExerciseHistorySetDisplayItem
-                    {
-                        SetNumber = set.SetNumber,
-                        SummaryText = $"{set.Weight} кг × {set.Reps}{rpeText}",
-                        Est1RmText = est1RmText
-                    });
-                }
-
-                var statsText = s.TotalVolume > 0
-                    ? $"Макс: {s.MaxWeight} кг  •  Объём: {s.TotalVolume:N0} кг"
-                    : $"Макс: {s.MaxWeight} кг";
-
-                Sessions.Add(new ExerciseHistorySessionDisplayItem
-                {
-                    SessionId = s.SessionId,
-                    DateHeader = s.Date.ToLocalTime().ToString("d MMMM yyyy, dddd", RussianCulture),
-                    WorkoutTitle = s.WorkoutTitle,
-                    SessionStatsText = statsText,
-                    Sets = setItems
-                });
-            }
-
-            // Load personal records for this exercise
-            var records = await _prRepo.GetByExerciseAsync(ExerciseId);
             Records.Clear();
             foreach (var r in records)
             {
                 Records.Add(r);
             }
             HasPersonalRecords = Records.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ExerciseDetailViewModel] LoadAsync error: {ex}");
+            HasLoadError = true;
+            LoadErrorMessage = ShellUiHelper.FormatLoadErrorMessage(ex, "Не удалось загрузить историю упражнения.");
         }
         finally
         {
@@ -218,92 +221,108 @@ public partial class ExerciseDetailViewModel : ObservableObject, IQueryAttributa
     }
 
     [RelayCommand]
+    public void LoadMoreSessions()
+    {
+        if (_loadedSessionsCount >= _allHistorySessions.Count) return;
+
+        int end = Math.Min(_loadedSessionsCount + SessionsPageSize, _allHistorySessions.Count);
+        for (int i = _loadedSessionsCount; i < end; i++)
+        {
+            var s = _allHistorySessions[i];
+            var setItems = new List<ExerciseHistorySetDisplayItem>(s.Sets.Count);
+            foreach (var set in s.Sets)
+            {
+                var rpeText = set.Rpe.HasValue ? $" @ RPE {set.Rpe.Value:0.#}" : string.Empty;
+                var est1RmText = set.Estimated1Rm > 0 ? $"1ПМ ~ {set.Estimated1Rm} кг" : string.Empty;
+
+                setItems.Add(new ExerciseHistorySetDisplayItem
+                {
+                    SetNumber = set.SetNumber,
+                    SummaryText = $"{set.Weight} кг × {set.Reps}{rpeText}",
+                    Est1RmText = est1RmText
+                });
+            }
+
+            var statsText = s.TotalVolume > 0
+                ? $"Макс: {s.MaxWeight} кг  •  Объём: {s.TotalVolume:N0} кг"
+                : $"Макс: {s.MaxWeight} кг";
+
+            Sessions.Add(new ExerciseHistorySessionDisplayItem
+            {
+                SessionId = s.SessionId,
+                DateHeader = DateTimeNormalization.ToLocalDisplayTime(s.Date).ToString("d MMMM yyyy, dddd", RussianCulture),
+                WorkoutTitle = s.WorkoutTitle,
+                SessionStatsText = statsText,
+                Sets = setItems
+            });
+        }
+        _loadedSessionsCount = end;
+    }
+
+    [RelayCommand]
     public async Task AddRecordAsync()
     {
-        if (ExerciseId <= 0) return;
-
-        var weightStr = await Shell.Current.DisplayPromptAsync(
-            "Вес рекорда",
-            $"Введите максимальный вес для «{ExerciseName}» (в кг):",
-            "Далее",
-            "Отмена",
-            keyboard: Keyboard.Numeric);
-
-        if (string.IsNullOrWhiteSpace(weightStr)) return;
-
-        var cleanWeight = weightStr.Replace(',', '.').Trim();
-        if (!double.TryParse(cleanWeight, NumberStyles.Float, CultureInfo.InvariantCulture, out var weight) || weight <= 0)
+        if (ExerciseId <= 0 || _isModifyingRecord) return;
+        _isModifyingRecord = true;
+        try
         {
-            await Shell.Current.DisplayAlertAsync("Ошибка", "Введите корректный положительный вес.", "OK");
-            return;
+            if (await PersonalRecordPromptHelper.PromptAndAddRecordAsync(_prRepo, ExerciseId, ExerciseName))
+            {
+                await LoadAsync();
+            }
         }
-
-        var repsStr = await Shell.Current.DisplayPromptAsync(
-            "Количество повторений",
-            "Введите количество повторений (например, 1 или 5):",
-            "Сохранить",
-            "Отмена",
-            initialValue: "1",
-            keyboard: Keyboard.Numeric);
-
-        if (string.IsNullOrWhiteSpace(repsStr)) return;
-
-        if (!int.TryParse(repsStr.Trim(), out var reps) || reps <= 0)
+        catch (Exception ex)
         {
-            await Shell.Current.DisplayAlertAsync("Ошибка", "Введите корректное число повторений (> 0).", "OK");
-            return;
+            System.Diagnostics.Debug.WriteLine($"[ExerciseDetailViewModel] AddRecordAsync error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось сохранить рекорд: {ex.Message}");
         }
-
-        var recordType = reps switch
+        finally
         {
-            1 => RecordType.OneRepMax,
-            5 => RecordType.FiveRepMax,
-            _ => RecordType.MaxWeight
-        };
-
-        await _prRepo.AddManualRecordAsync(ExerciseId, recordType, weight, reps, DateTime.UtcNow);
-        await LoadAsync();
+            _isModifyingRecord = false;
+        }
     }
 
     [RelayCommand]
     public async Task DeleteRecordAsync(PersonalRecordItem record)
     {
-        if (record == null) return;
-        var confirm = await Shell.Current.DisplayAlertAsync(
-            "Удаление",
-            $"Удалить рекорд {record.Weight} кг ({record.TypeDisplayName})?",
-            "Да",
-            "Нет");
-        if (!confirm) return;
-
-        await _prRepo.DeleteRecordAsync(record.Id);
-        await LoadAsync();
-    }
-
-    [RelayCommand]
-    public async Task EditExerciseAsync()
-    {
-        if (ExerciseId <= 0) return;
-        await Shell.Current.GoToAsync($"{nameof(ExerciseEditPage)}?id={ExerciseId}");
-    }
-
-    [RelayCommand]
-    public async Task OpenAiSettingsAsync()
-    {
+        if (record == null || _isModifyingRecord) return;
+        _isModifyingRecord = true;
         try
         {
-            await Shell.Current.GoToAsync(nameof(SettingsPage));
+            if (await PersonalRecordPromptHelper.ConfirmAndDeleteRecordAsync(_prRepo, record))
+            {
+                await LoadAsync();
+            }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Navigation error: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"[ExerciseDetailViewModel] DeleteRecordAsync error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось удалить рекорд: {ex.Message}");
+        }
+        finally
+        {
+            _isModifyingRecord = false;
         }
     }
+
+    [RelayCommand]
+    public Task EditExerciseAsync()
+    {
+        if (ExerciseId <= 0) return Task.CompletedTask;
+        return ShellUiHelper.SafeGoToAsync(
+            $"{nameof(ExerciseEditPage)}?id={ExerciseId}",
+            gate: _navigationGate,
+            context: "ExerciseDetailViewModel.EditExercise");
+    }
+
+    [RelayCommand]
+    public Task OpenAiSettingsAsync() =>
+        ShellUiHelper.SafeGoToAsync(nameof(SettingsPage), gate: _navigationGate, context: "ExerciseDetailViewModel.OpenAiSettings");
 
     [RelayCommand]
     public async Task AnalyzeProgressWithAiAsync()
     {
-        if (IsAiAnalyzing) return;
+        if (_isDisposed || IsAiAnalyzing) return;
 
         HasAiError = false;
         AiErrorMessage = null;
@@ -335,9 +354,19 @@ public partial class ExerciseDetailViewModel : ObservableObject, IQueryAttributa
         IsAiAnalyzing = true;
         HasAiAnalysis = false;
 
+        var cts = new CancellationTokenSource();
+        var oldCts = Interlocked.Exchange(ref _aiCts, cts);
+        if (oldCts != null)
+        {
+            try { oldCts.Cancel(); } catch (ObjectDisposedException) { }
+            oldCts.Dispose();
+        }
+
         try
         {
-            var result = await _aiAnalysisService.AnalyzeExerciseProgressAsync(ExerciseId, 90);
+            var result = await _aiAnalysisService.AnalyzeExerciseProgressAsync(ExerciseId, 90, cts.Token);
+            if (_isDisposed || cts.IsCancellationRequested) return;
+
             if (result.IsSuccess)
             {
                 AiAnalysisContent = result.Content ?? string.Empty;
@@ -351,14 +380,43 @@ public partial class ExerciseDetailViewModel : ObservableObject, IQueryAttributa
                 AiErrorMessage = result.ErrorMessage ?? "Не удалось сформировать аналитическую сводку.";
             }
         }
+        catch (OperationCanceledException)
+        {
+            // Navigation away cancelled the in-flight request cleanly.
+        }
         catch (Exception ex)
         {
-            HasAiError = true;
-            AiErrorMessage = $"Ошибка формирования сводки: {ex.Message}";
+            if (!_isDisposed)
+            {
+                HasAiError = true;
+                AiErrorMessage = $"Ошибка формирования сводки: {ex.Message}";
+            }
         }
         finally
         {
+            if (ReferenceEquals(_aiCts, cts))
+            {
+                Interlocked.CompareExchange(ref _aiCts, null, cts);
+            }
+            cts.Dispose();
             IsAiAnalyzing = false;
         }
+    }
+
+    public void CancelPendingAiAnalysis()
+    {
+        var cts = Interlocked.Exchange(ref _aiCts, null);
+        if (cts != null)
+        {
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+            cts.Dispose();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_isDisposed) return;
+        _isDisposed = true;
+        CancelPendingAiAnalysis();
     }
 }

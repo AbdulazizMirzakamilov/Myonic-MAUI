@@ -41,6 +41,7 @@ public partial class WorkoutEditViewModel : ObservableObject, IQueryAttributable
     private int _programId;
     private DayOfWeek? _selectedDay;
     private bool _isDeleted;
+    private bool _isBusy;
 
     public WorkoutEditViewModel(
         ITrainingProgramRepository programRepository,
@@ -193,95 +194,140 @@ public partial class WorkoutEditViewModel : ObservableObject, IQueryAttributable
     [RelayCommand]
     private async Task AddExerciseAsync()
     {
-        if (!await EnsureWorkoutPersistedAsync())
-            return;
-
-        if (_workout is null) return;
-
-        var pickerPage = _serviceProvider.GetRequiredService<ExercisePickerPage>();
-        if (pickerPage.BindingContext is ExercisePickerViewModel pickerVm)
+        if (_isBusy) return;
+        _isBusy = true;
+        try
         {
-            pickerVm.ExerciseSelectedAsync = async (selectedExercise) =>
-            {
-                await Shell.Current.GoToAsync(
-                    nameof(ProgramExerciseEditPage),
-                    new Dictionary<string, object>
-                    {
-                        ["workoutId"] = _workout.Id,
-                        ["exerciseId"] = selectedExercise.Id,
-                        ["exerciseName"] = selectedExercise.Name
-                    });
-            };
-        }
+            if (!await EnsureWorkoutPersistedAsync())
+                return;
 
-        await Shell.Current.Navigation.PushModalAsync(pickerPage);
+            if (_workout is null || Shell.Current is null) return;
+
+            var pickerPage = _serviceProvider.GetRequiredService<ExercisePickerPage>();
+            if (pickerPage.BindingContext is ExercisePickerViewModel pickerVm)
+            {
+                int handled = 0;
+                pickerVm.ExerciseSelectedAsync = async (selectedExercise) =>
+                {
+                    if (Interlocked.CompareExchange(ref handled, 1, 0) != 0) return;
+
+                    await ShellUiHelper.SafeGoToAsync(
+                        nameof(ProgramExerciseEditPage),
+                        new Dictionary<string, object>
+                        {
+                            ["workoutId"] = _workout.Id,
+                            ["exerciseId"] = selectedExercise.Id,
+                            ["exerciseName"] = selectedExercise.Name
+                        },
+                        context: "WorkoutEditViewModel.AddExerciseSelected");
+                };
+            }
+
+            await Shell.Current.Navigation.PushModalAsync(pickerPage);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[WorkoutEditViewModel] AddExerciseAsync error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось открыть выбор упражнения: {ex.Message}");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
     }
 
     [RelayCommand]
     private async Task OpenExerciseAsync(PlannedExerciseItem? item)
     {
-        if (item is null) return;
+        if (item is null || _isBusy) return;
+        _isBusy = true;
+        try
+        {
+            await NavigateToExerciseEditAsync(item);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
 
-        await Shell.Current.GoToAsync(
+    private Task NavigateToExerciseEditAsync(PlannedExerciseItem item)
+    {
+        return ShellUiHelper.SafeGoToAsync(
             nameof(ProgramExerciseEditPage),
             new Dictionary<string, object>
             {
                 ["id"] = item.Id,
                 ["exerciseName"] = item.Title
-            });
+            },
+            context: "WorkoutEditViewModel.OpenExercise");
     }
 
     [RelayCommand]
     private async Task ShowExerciseActionsAsync(PlannedExerciseItem? item)
     {
-        if (item is null) return;
-
-        var index = Exercises.IndexOf(item);
-        const string optEdit = "Настроить параметры";
-        const string optUp = "Переместить выше";
-        const string optDown = "Переместить ниже";
-        const string optRemove = "Убрать из тренировки";
-
-        var options = new List<string> { optEdit };
-        if (index > 0) options.Add(optUp);
-        if (index >= 0 && index < Exercises.Count - 1) options.Add(optDown);
-
-        var choice = await Shell.Current.DisplayActionSheetAsync(
-            item.Title,
-            "Отмена",
-            optRemove,
-            options.ToArray());
-
-        if (choice == optEdit)
+        if (item is null || _isBusy) return;
+        _isBusy = true;
+        try
         {
-            await OpenExerciseAsync(item);
+            var index = Exercises.IndexOf(item);
+            const string optEdit = "Настроить параметры";
+            const string optUp = "Переместить выше";
+            const string optDown = "Переместить ниже";
+            const string optRemove = "Убрать из тренировки";
+
+            var options = new List<string> { optEdit };
+            if (index > 0) options.Add(optUp);
+            if (index >= 0 && index < Exercises.Count - 1) options.Add(optDown);
+
+            var choice = await ShellUiHelper.SafeDisplayActionSheetAsync(
+                item.Title,
+                "Отмена",
+                optRemove,
+                options.ToArray());
+
+            if (choice == optEdit)
+            {
+                await NavigateToExerciseEditAsync(item);
+            }
+            else if (choice == optUp)
+            {
+                await _exerciseRepository.MoveUpAsync(item.Id);
+                await LoadExercisesAsync();
+            }
+            else if (choice == optDown)
+            {
+                await _exerciseRepository.MoveDownAsync(item.Id);
+                await LoadExercisesAsync();
+            }
+            else if (choice == optRemove)
+            {
+                await _exerciseRepository.DeleteAsync(item.Id);
+                await LoadExercisesAsync();
+            }
         }
-        else if (choice == optUp)
+        catch (Exception ex)
         {
-            await _exerciseRepository.MoveUpAsync(item.Id);
-            await LoadExercisesAsync();
+            System.Diagnostics.Debug.WriteLine($"[WorkoutEditViewModel] ShowExerciseActionsAsync error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось выполнить действие: {ex.Message}");
         }
-        else if (choice == optDown)
+        finally
         {
-            await _exerciseRepository.MoveDownAsync(item.Id);
-            await LoadExercisesAsync();
-        }
-        else if (choice == optRemove)
-        {
-            await _exerciseRepository.DeleteAsync(item.Id);
-            await LoadExercisesAsync();
+            _isBusy = false;
         }
     }
 
     [RelayCommand]
     private async Task SaveAsync()
     {
+        if (_isBusy) return;
         if (string.IsNullOrWhiteSpace(Name))
         {
             await Shell.Current.DisplayAlertAsync("Ошибка", "Введите название тренировки.", "OK");
             return;
         }
 
+        _isBusy = true;
         try
         {
             if (!await EnsureWorkoutPersistedAsync())
@@ -293,6 +339,10 @@ public partial class WorkoutEditViewModel : ObservableObject, IQueryAttributable
         {
             await Shell.Current.DisplayAlertAsync("Ошибка", ex.Message, "OK");
         }
+        finally
+        {
+            _isBusy = false;
+        }
     }
 
     public async Task SaveExistingOnLeaveAsync()
@@ -303,36 +353,47 @@ public partial class WorkoutEditViewModel : ObservableObject, IQueryAttributable
 
     private async Task<bool> EnsureWorkoutPersistedAsync()
     {
-        if (_workout != null)
-        {
-            await SaveExistingMetadataAsync();
-            return true;
-        }
-
-        if (_programId <= 0)
-            return false;
-
-        if (string.IsNullOrWhiteSpace(Name))
+        if (string.IsNullOrWhiteSpace(Name) && _workout is null)
         {
             await Shell.Current.DisplayAlertAsync("Ошибка", "Введите название тренировки.", "OK");
             return false;
         }
 
-        var created = new ProgramWorkout
+        await _metadataSaveLock.WaitAsync();
+        try
         {
-            ProgramId = _programId,
-            Name = Name.Trim(),
-            DefaultDayOfWeek = _selectedDay
-        };
+            if (_workout != null)
+            {
+                await SaveExistingMetadataLockedAsync();
+                return true;
+            }
 
-        var id = await _programRepository.AddWorkoutAsync(created);
-        _workout = await _programRepository.GetWorkoutAsync(id) ?? created;
-        _workout.Id = id;
-        IsExisting = true;
-        Title = "Тренировочный день";
+            if (_programId <= 0)
+                return false;
 
-        WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.Programs | DataChangeKind.Schedule));
-        return true;
+            if (string.IsNullOrWhiteSpace(Name))
+                return false;
+
+            var created = new ProgramWorkout
+            {
+                ProgramId = _programId,
+                Name = Name.Trim(),
+                DefaultDayOfWeek = _selectedDay
+            };
+
+            var id = await _programRepository.AddWorkoutAsync(created);
+            _workout = await _programRepository.GetWorkoutAsync(id) ?? created;
+            _workout.Id = id;
+            IsExisting = true;
+            Title = "Тренировочный день";
+
+            WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.Programs | DataChangeKind.Schedule));
+            return true;
+        }
+        finally
+        {
+            _metadataSaveLock.Release();
+        }
     }
 
     private async Task SaveExistingMetadataAsync()
@@ -342,18 +403,7 @@ public partial class WorkoutEditViewModel : ObservableObject, IQueryAttributable
         await _metadataSaveLock.WaitAsync();
         try
         {
-            if (_workout is null || _isDeleted) return;
-
-            var effectiveName = string.IsNullOrWhiteSpace(Name) ? _workout.Name : Name.Trim();
-            var targetDay = _selectedDay;
-
-            if (_workout.Name == effectiveName && _workout.DefaultDayOfWeek == targetDay)
-                return;
-
-            _workout.Name = effectiveName;
-            _workout.DefaultDayOfWeek = targetDay;
-            await _programRepository.UpdateWorkoutAsync(_workout);
-            WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.Programs | DataChangeKind.Schedule));
+            await SaveExistingMetadataLockedAsync();
         }
         catch (Exception ex)
         {
@@ -365,20 +415,49 @@ public partial class WorkoutEditViewModel : ObservableObject, IQueryAttributable
         }
     }
 
+    private async Task SaveExistingMetadataLockedAsync()
+    {
+        if (_workout is null || _isDeleted) return;
+
+        var effectiveName = string.IsNullOrWhiteSpace(Name) ? _workout.Name : Name.Trim();
+        var targetDay = _selectedDay;
+
+        if (_workout.Name == effectiveName && _workout.DefaultDayOfWeek == targetDay)
+            return;
+
+        _workout.Name = effectiveName;
+        _workout.DefaultDayOfWeek = targetDay;
+        await _programRepository.UpdateWorkoutAsync(_workout);
+        WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.Programs | DataChangeKind.Schedule));
+    }
+
     [RelayCommand]
     private async Task DeleteAsync()
     {
-        if (_workout is null) return;
+        if (_workout is null || _isBusy) return;
+        _isBusy = true;
+        try
+        {
+            var confirmed = await Shell.Current.DisplayAlertAsync(
+                "Удалить тренировку",
+                $"Удалить «{_workout.Name}» из программы? Запланированные тренировки тоже удалятся, история сохранится.",
+                "Удалить", "Отмена");
+            if (!confirmed) return;
 
-        var confirmed = await Shell.Current.DisplayAlertAsync(
-            "Удалить тренировку",
-            $"Удалить «{_workout.Name}» из программы? Запланированные тренировки тоже удалятся, история сохранится.",
-            "Удалить", "Отмена");
-        if (!confirmed) return;
-
-        _isDeleted = true;
-        await _programRepository.DeleteWorkoutAsync(_workout.Id);
-        WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.Programs | DataChangeKind.Schedule));
-        await Shell.Current.GoToAsync("..");
+            _isDeleted = true;
+            await _programRepository.DeleteWorkoutAsync(_workout.Id);
+            WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.Programs | DataChangeKind.Schedule));
+            await ShellUiHelper.SafeGoToAsync("..");
+        }
+        catch (Exception ex)
+        {
+            _isDeleted = false;
+            System.Diagnostics.Debug.WriteLine($"[WorkoutEditViewModel] DeleteAsync error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось удалить тренировку: {ex.Message}");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
     }
 }

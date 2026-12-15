@@ -1,3 +1,5 @@
+using CommunityToolkit.Mvvm.Messaging;
+using Myonic.Core.Async;
 using Myonic.Core.Services;
 using Myonic.Services;
 
@@ -7,36 +9,37 @@ namespace Myonic
     {
         private readonly IThemeService _themeService;
         private readonly INotificationService _notificationService;
+        private readonly IActiveWorkoutTracker _activeWorkoutTracker;
 
-        public App(IThemeService themeService, INotificationService notificationService)
+        public App(
+            IThemeService themeService,
+            INotificationService notificationService,
+            IActiveWorkoutTracker activeWorkoutTracker)
         {
             InitializeComponent();
             _themeService = themeService;
             _themeService.Initialize();
             _notificationService = notificationService;
+            _activeWorkoutTracker = activeWorkoutTracker;
+
+            TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
             // Background initial sync of scheduled notifications
-            Task.Run(async () =>
-            {
-                try
-                {
-                    await _notificationService.SyncScheduledRemindersAsync();
-                }
-                catch
-                {
-                    // Ignore startup sync errors
-                }
-            });
+            SyncRemindersSafeAsync().SafeFireAndForget(context: "App.Startup");
         }
 
         protected override Window CreateWindow(IActivationState? activationState)
         {
             var window = new Window(new AppShell());
 
-            window.Resumed += (s, e) =>
+            void OnWindowResumed(object? s, EventArgs e)
             {
-                _ = _notificationService.SyncScheduledRemindersAsync();
-            };
+                _activeWorkoutTracker.SyncClockOnResume();
+                WeakReferenceMessenger.Default.Send(new AppResumedMessage());
+                SyncRemindersSafeAsync().SafeFireAndForget(context: "App.WindowResumed");
+            }
+
+            window.Resumed += OnWindowResumed;
 
 #if WINDOWS
             window.MinimumWidth = 980;
@@ -45,26 +48,61 @@ namespace Myonic
             window.Height = 800;
             window.Title = "Myonic";
 
-            window.HandlerChanged += (s, e) =>
+            void OnWindowHandlerChanged(object? s, EventArgs e)
             {
                 ApplyWindowsTitleBar(window, _themeService.IsDark);
-            };
+            }
 
-            window.Created += (s, e) =>
+            void OnWindowCreated(object? s, EventArgs e)
             {
                 ApplyWindowsTitleBar(window, _themeService.IsDark);
-            };
+            }
 
-            _themeService.ThemeChanged += isDark =>
+            void OnThemeChanged(bool isDark)
             {
                 MainThread.BeginInvokeOnMainThread(() =>
                 {
                     ApplyWindowsTitleBar(window, isDark);
                 });
-            };
+            }
+
+            window.HandlerChanged += OnWindowHandlerChanged;
+            window.Created += OnWindowCreated;
+            _themeService.ThemeChanged += OnThemeChanged;
 #endif
 
+            void OnWindowDestroying(object? s, EventArgs e)
+            {
+                window.Resumed -= OnWindowResumed;
+                window.Destroying -= OnWindowDestroying;
+#if WINDOWS
+                window.HandlerChanged -= OnWindowHandlerChanged;
+                window.Created -= OnWindowCreated;
+                _themeService.ThemeChanged -= OnThemeChanged;
+#endif
+            }
+
+            window.Destroying += OnWindowDestroying;
+
             return window;
+        }
+
+        private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+        {
+            System.Diagnostics.Debug.WriteLine($"[App] UnobservedTaskException: {e.Exception}");
+            e.SetObserved();
+        }
+
+        private async Task SyncRemindersSafeAsync()
+        {
+            try
+            {
+                await _notificationService.SyncScheduledRemindersAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[App] SyncRemindersSafeAsync error: {ex}");
+            }
         }
 
 #if WINDOWS

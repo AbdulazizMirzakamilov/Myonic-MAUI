@@ -13,6 +13,8 @@ namespace Myonic
         private bool _isProfileActive;
         private Border? _hoveredBorder;
         private Border? _pressedBorder;
+        private readonly Myonic.Services.IThemeService? _themeService;
+        private readonly Action<bool>? _themeChangedHandler;
 
         public bool IsScheduleActive
         {
@@ -44,7 +46,7 @@ namespace Myonic
         {
             InitializeComponent();
             BindingContext = this;
-            NavigateDesktopCommand = new Command<string>(async route => await NavigateDesktopAsync(route));
+            NavigateDesktopCommand = new CommunityToolkit.Mvvm.Input.AsyncRelayCommand<string>(NavigateDesktopAsync);
 
             Routing.RegisterRoute(nameof(Pages.ExerciseDetailPage), typeof(Pages.ExerciseDetailPage));
             Routing.RegisterRoute(nameof(Pages.ExercisesPage), typeof(Pages.ExercisesPage));
@@ -68,23 +70,46 @@ namespace Myonic
                 Shell.SetTabBarIsVisible(this, false);
             }
 
-            var themeService = IPlatformApplication.Current?.Services.GetService<Myonic.Services.IThemeService>();
-            if (themeService != null)
+            _themeService = IPlatformApplication.Current?.Services.GetService<Myonic.Services.IThemeService>();
+            if (_themeService != null)
             {
-                themeService.ThemeChanged += _ =>
-                {
-                    MainThread.BeginInvokeOnMainThread(NotifyThemeChanged);
-                };
+                _themeChangedHandler = _ => MainThread.BeginInvokeOnMainThread(NotifyThemeChanged);
+                _themeService.ThemeChanged += _themeChangedHandler;
             }
+
+            Loaded += OnShellLoaded;
+            Unloaded += OnShellUnloaded;
 
             UpdateAllSidebarItemStates();
         }
 
-        public async void OnSidebarItemTapped(object? sender, TappedEventArgs e)
+        private void OnShellLoaded(object? sender, EventArgs e)
+        {
+            if (_themeService != null && _themeChangedHandler != null)
+            {
+                _themeService.ThemeChanged -= _themeChangedHandler;
+                _themeService.ThemeChanged += _themeChangedHandler;
+                NotifyThemeChanged();
+            }
+        }
+
+        private void OnShellUnloaded(object? sender, EventArgs e)
+        {
+            if (_themeService != null && _themeChangedHandler != null)
+            {
+                _themeService.ThemeChanged -= _themeChangedHandler;
+            }
+        }
+
+        private readonly Myonic.Core.Async.AsyncExecutionGate _desktopNavigationGate = new();
+
+        public void OnSidebarItemTapped(object? sender, TappedEventArgs e)
         {
             if (sender is Border border && border.ClassId is string route)
             {
-                await NavigateDesktopAsync(route);
+                Myonic.Core.Async.AsyncTaskExtensions.SafeFireAndForget(
+                    NavigateDesktopAsync(route),
+                    context: "AppShell.OnSidebarItemTapped");
             }
         }
 
@@ -137,20 +162,24 @@ namespace Myonic
             }
         }
 
-        private async Task NavigateDesktopAsync(string? route)
+        private Task NavigateDesktopAsync(string? route)
         {
-            if (string.IsNullOrWhiteSpace(route)) return;
+            if (string.IsNullOrWhiteSpace(route)) return Task.CompletedTask;
 
-            try
+            return _desktopNavigationGate.TryRunAsync(async () =>
             {
-                UpdateActiveDesktopTab(route);
-                // Absolute routing ("//Route") switches to target tab and resets child navigation stack to root
-                await GoToAsync($"//{route}");
-                ResetSubpagesToRoot();
-            }
-            catch
-            {
-            }
+                try
+                {
+                    UpdateActiveDesktopTab(route);
+                    // Absolute routing ("//Route") switches to target tab and resets child navigation stack to root
+                    await GoToAsync($"//{route}");
+                    await ResetSubpagesToRootAsync();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[AppShell] NavigateDesktopAsync error: {ex}");
+                }
+            });
         }
 
         protected override void OnNavigated(ShellNavigatedEventArgs args)
@@ -200,6 +229,23 @@ namespace Myonic
 
         public void ResetSubpagesToRoot()
         {
+            _ = ResetSubpagesToRootSafeAsync();
+        }
+
+        private async Task ResetSubpagesToRootSafeAsync()
+        {
+            try
+            {
+                await MainThread.InvokeOnMainThreadAsync(ResetSubpagesToRootAsync);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[AppShell] ResetSubpagesToRootSafeAsync error: {ex}");
+            }
+        }
+
+        public async Task ResetSubpagesToRootAsync()
+        {
             try
             {
                 foreach (var item in Items)
@@ -210,22 +256,21 @@ namespace Myonic
                         var nav = section?.Navigation;
                         if (nav?.NavigationStack != null && nav.NavigationStack.Count > 1)
                         {
-                            MainThread.BeginInvokeOnMainThread(async () =>
+                            try
                             {
-                                try
-                                {
-                                    await nav.PopToRootAsync(false);
-                                }
-                                catch
-                                {
-                                }
-                            });
+                                await nav.PopToRootAsync(false);
+                            }
+                            catch (Exception ex)
+                            {
+                                System.Diagnostics.Debug.WriteLine($"[AppShell] PopToRootAsync error: {ex}");
+                            }
                         }
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"[AppShell] ResetSubpagesToRootAsync error: {ex}");
             }
         }
 

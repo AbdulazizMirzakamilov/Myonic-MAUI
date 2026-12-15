@@ -19,6 +19,7 @@ public partial class ExercisesPage : ContentPage
         base.OnAppearing();
         try
         {
+            _viewModel.SubscribeThemeEvents();
             if (_viewModel.ActiveWorkoutTracker != null)
             {
                 await _viewModel.ActiveWorkoutTracker.RefreshAsync();
@@ -29,6 +30,22 @@ public partial class ExercisesPage : ContentPage
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[ExercisesPage] OnAppearing error: {ex}");
+        }
+    }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        _viewModel.UnsubscribeThemeEvents();
+        _viewModel.CancelPendingSearch();
+    }
+
+    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
+    {
+        base.OnNavigatedFrom(args);
+        if (Navigation?.NavigationStack is { } stack && !stack.Contains(this))
+        {
+            _viewModel.Dispose();
         }
     }
 }

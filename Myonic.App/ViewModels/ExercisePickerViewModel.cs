@@ -23,6 +23,7 @@ public partial class ExercisePickerViewModel : ObservableObject
     private readonly List<ExercisePickerDisplayItem> _allFilteredPickerItems = [];
     private int _loadedPickerCount;
     private bool _isClosing;
+    internal bool IsClosing => _isClosing;
 
     [ObservableProperty]
     private string _searchText = string.Empty;
@@ -135,6 +136,7 @@ public partial class ExercisePickerViewModel : ObservableObject
             var exercise = item.Exercise;
             var callbackAsync = ExerciseSelectedAsync;
             var callback = ExerciseSelected;
+            ClearCallbacks();
 
             await Shell.Current.Navigation.PopModalAsync();
 
@@ -160,11 +162,18 @@ public partial class ExercisePickerViewModel : ObservableObject
         _isClosing = true;
         try
         {
+            ClearCallbacks();
             await Shell.Current.Navigation.PopModalAsync();
         }
         finally
         {
             _isClosing = false;
         }
+    }
+
+    public void ClearCallbacks()
+    {
+        ExerciseSelectedAsync = null;
+        ExerciseSelected = null;
     }
 }

@@ -3,8 +3,11 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using Myonic.Core.Async;
+using Myonic.Core.Formatting;
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
+using Myonic.Core.Time;
 using Myonic.Core.Validation;
 using Myonic.Pages;
 using Myonic.Services;
@@ -42,6 +45,8 @@ public partial class ActiveExerciseViewModel : ObservableObject
     private readonly IWorkoutSessionRepository _repository;
     private readonly IPersonalRecordRepository _prRepository;
     private readonly IHapticService _hapticService;
+    private readonly Myonic.Core.Async.AsyncExecutionGate _navigationGate = new();
+    private bool _isModifyingSets;
 
     public int WorkoutExerciseId { get; init; }
     public int ExerciseId { get; init; }
@@ -101,35 +106,34 @@ public partial class ActiveExerciseViewModel : ObservableObject
     [RelayCommand]
     public async Task AddSetAsync()
     {
-        var cleanWeight = (NextWeightText ?? string.Empty).Replace(',', '.').Trim();
-        if (!double.TryParse(cleanWeight, NumberStyles.Float, CultureInfo.InvariantCulture, out var weight) || weight < 0)
-        {
-            await Shell.Current.DisplayAlertAsync("Ошибка", "Введите корректный вес подхода (>= 0).", "OK");
-            return;
-        }
-
-        var cleanReps = (NextRepsText ?? string.Empty).Trim();
-        if (!int.TryParse(cleanReps, out var reps) || reps <= 0)
-        {
-            await Shell.Current.DisplayAlertAsync("Ошибка", "Введите количество повторений (> 0).", "OK");
-            return;
-        }
-
-        double? rpe = null;
-        if (!string.IsNullOrWhiteSpace(NextRpeText))
-        {
-            var cleanRpe = NextRpeText.Replace(',', '.').Trim();
-            if (!double.TryParse(cleanRpe, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedRpe) ||
-                !ProgramExerciseValidator.IsValidRpeValue(parsedRpe))
-            {
-                await Shell.Current.DisplayAlertAsync("Ошибка", "RPE должен быть от 5.5 до 10 с шагом 0.5 (например, 7.5 или 8).", "OK");
-                return;
-            }
-            rpe = parsedRpe;
-        }
-
+        if (_isModifyingSets) return;
+        _isModifyingSets = true;
         try
         {
+            if (!NumberParsingHelper.TryParseDouble(NextWeightText, out var weight) || weight < 0)
+            {
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", "Введите корректный вес подхода (>= 0).");
+                return;
+            }
+
+            if (!NumberParsingHelper.TryParsePositiveInt(NextRepsText, out var reps))
+            {
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", "Введите количество повторений (> 0).");
+                return;
+            }
+
+            double? rpe = null;
+            if (!string.IsNullOrWhiteSpace(NextRpeText))
+            {
+                if (!NumberParsingHelper.TryParseDouble(NextRpeText, out var parsedRpe) ||
+                    !ProgramExerciseValidator.IsValidRpeValue(parsedRpe))
+                {
+                    await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", "RPE должен быть от 5.5 до 10 с шагом 0.5 (например, 7.5 или 8).");
+                    return;
+                }
+                rpe = parsedRpe;
+            }
+
             var created = await _repository.AddSetAsync(WorkoutExerciseId, weight, reps, rpe);
 
             var newPrs = await _prRepository.CheckAndRecordNewPrsAsync(WorkoutExerciseId, created.Id, weight, reps);
@@ -166,17 +170,22 @@ public partial class ActiveExerciseViewModel : ObservableObject
         {
             await Shell.Current.DisplayAlertAsync("Ошибка", ex.Message, "OK");
         }
+        finally
+        {
+            _isModifyingSets = false;
+        }
     }
 
     [RelayCommand]
     public async Task DeleteSetAsync(SetEntryItem item)
     {
-        if (item == null) return;
-        var confirm = await Shell.Current.DisplayAlertAsync("Удаление", $"Удалить подход №{item.SetNumber}?", "Да", "Нет");
-        if (!confirm) return;
-
+        if (item == null || _isModifyingSets) return;
+        _isModifyingSets = true;
         try
         {
+            var confirm = await Shell.Current.DisplayAlertAsync("Удаление", $"Удалить подход №{item.SetNumber}?", "Да", "Нет");
+            if (!confirm) return;
+
             await _repository.DeleteSetAsync(item.Id);
             Sets.Remove(item);
             _hapticService.TriggerClick();
@@ -191,13 +200,20 @@ public partial class ActiveExerciseViewModel : ObservableObject
         {
             await Shell.Current.DisplayAlertAsync("Ошибка", ex.Message, "OK");
         }
+        finally
+        {
+            _isModifyingSets = false;
+        }
     }
 
     [RelayCommand]
-    public async Task ViewHistoryAsync()
+    public Task ViewHistoryAsync()
     {
-        if (ExerciseId > 0)
-            await Shell.Current.GoToAsync($"{nameof(ExerciseDetailPage)}?id={ExerciseId}");
+        if (ExerciseId <= 0) return Task.CompletedTask;
+        return ShellUiHelper.SafeGoToAsync(
+            $"{nameof(ExerciseDetailPage)}?id={ExerciseId}",
+            gate: _navigationGate,
+            context: "ActiveExerciseViewModel.ViewHistory");
     }
 }
 
@@ -212,12 +228,20 @@ public partial class ActiveWorkoutViewModel : ObservableObject, IQueryAttributab
     private DateTime _startedAt;
     private int _sessionId;
     private bool _isEndingSession;
+    private bool _isModifyingExercises;
+    private bool _isDisposed;
 
     [ObservableProperty]
     private string _title = "Тренировка";
 
     [ObservableProperty]
     private string _durationText = "00:00:00";
+
+    [ObservableProperty]
+    private bool _hasLoadError;
+
+    [ObservableProperty]
+    private string _loadErrorMessage = string.Empty;
 
     public ObservableCollection<ActiveExerciseViewModel> Exercises { get; } = [];
 
@@ -233,6 +257,17 @@ public partial class ActiveWorkoutViewModel : ObservableObject, IQueryAttributab
         _serviceProvider = serviceProvider;
         _activeWorkoutTracker = activeWorkoutTracker ?? serviceProvider.GetService<IActiveWorkoutTracker>() ?? new ActiveWorkoutTracker(repository);
         _hapticService = hapticService ?? serviceProvider.GetService<IHapticService>() ?? new HapticService();
+
+        WeakReferenceMessenger.Default.Register<ActiveWorkoutViewModel, AppResumedMessage>(
+            this,
+            static (recipient, _) => MainThread.BeginInvokeOnMainThread(recipient.SyncClockAfterResume));
+    }
+
+    private void SyncClockAfterResume()
+    {
+        if (_isDisposed || _sessionId <= 0 || _startedAt == default) return;
+        UpdateDuration();
+        StartTimer();
     }
 
     public async void ApplyQueryAttributes(IDictionary<string, object> query)
@@ -252,49 +287,77 @@ public partial class ActiveWorkoutViewModel : ObservableObject, IQueryAttributab
         }
     }
 
+    [RelayCommand]
     public async Task LoadSessionAsync()
     {
-        var detail = await _repository.GetSessionDetailAsync(_sessionId);
-        if (detail == null) return;
+        if (_isDisposed) return;
 
-        Title = detail.Title;
-        _startedAt = detail.StartedAt;
-
-        Exercises.Clear();
-        foreach (var ex in detail.Exercises)
+        HasLoadError = false;
+        LoadErrorMessage = string.Empty;
+        try
         {
-            Exercises.Add(new ActiveExerciseViewModel(_repository, _prRepository, ex, _hapticService));
-        }
+            var detail = await _repository.GetSessionDetailAsync(_sessionId);
+            if (detail == null || _isDisposed) return;
 
-        UpdateDuration();
+            Title = detail.Title;
+            _startedAt = DateTimeNormalization.NormalizeStorageToUtc(detail.StartedAt);
+            _activeWorkoutTracker.SyncWithSession(detail.Id, detail.Title, _startedAt);
+
+            Exercises.Clear();
+            foreach (var ex in detail.Exercises)
+            {
+                Exercises.Add(new ActiveExerciseViewModel(_repository, _prRepository, ex, _hapticService));
+            }
+
+            UpdateDuration();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ActiveWorkoutViewModel] LoadSessionAsync error: {ex}");
+            HasLoadError = true;
+            LoadErrorMessage = ShellUiHelper.FormatLoadErrorMessage(ex, "Не удалось загрузить тренировку.");
+        }
     }
 
     public void StartTimer()
     {
-        _timer?.Stop();
-        if (_sessionId <= 0) return;
+        StopTimer();
+        if (_isDisposed || _sessionId <= 0 || _startedAt == default) return;
         if (Application.Current != null)
         {
             _timer = Application.Current.Dispatcher.CreateTimer();
             _timer.Interval = TimeSpan.FromSeconds(1);
-            _timer.Tick += (s, e) => UpdateDuration();
+            _timer.Tick += OnTimerTick;
             _timer.Start();
         }
     }
 
     public void StopTimer()
     {
-        _timer?.Stop();
-        _timer = null;
+        if (_timer != null)
+        {
+            _timer.Tick -= OnTimerTick;
+            _timer.Stop();
+            _timer = null;
+        }
     }
 
     public void Dispose()
     {
+        if (_isDisposed) return;
+        _isDisposed = true;
+        WeakReferenceMessenger.Default.UnregisterAll(this);
         StopTimer();
+    }
+
+    private void OnTimerTick(object? sender, EventArgs e)
+    {
+        UpdateDuration();
     }
 
     private void UpdateDuration()
     {
+        if (_startedAt == default) return;
         var elapsed = DateTime.UtcNow - _startedAt;
         if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
         DurationText = elapsed.ToString(@"hh\:mm\:ss");
@@ -303,44 +366,59 @@ public partial class ActiveWorkoutViewModel : ObservableObject, IQueryAttributab
     [RelayCommand]
     public async Task AddExerciseAsync()
     {
-        if (_sessionId <= 0) return;
-
-        var picker = _serviceProvider.GetRequiredService<ExercisePickerPage>();
-        var vm = (ExercisePickerViewModel)picker.BindingContext;
-        vm.ExerciseSelectedAsync = async exercise =>
+        if (_sessionId <= 0 || _isModifyingExercises || _isEndingSession) return;
+        _isModifyingExercises = true;
+        try
         {
-            try
+            var picker = _serviceProvider.GetRequiredService<ExercisePickerPage>();
+            var vm = (ExercisePickerViewModel)picker.BindingContext;
+            bool handledSelection = false;
+            vm.ExerciseSelectedAsync = async exercise =>
             {
-                var detail = await _repository.AddExerciseToSessionAsync(_sessionId, exercise.Id);
-                Exercises.Add(new ActiveExerciseViewModel(_repository, _prRepository, detail, _hapticService));
-            }
-            catch (Exception ex)
-            {
-                await Shell.Current.DisplayAlertAsync("Ошибка", ex.Message, "OK");
-            }
-        };
+                if (handledSelection || _isDisposed || _isEndingSession) return;
+                handledSelection = true;
+                try
+                {
+                    var detail = await _repository.AddExerciseToSessionAsync(_sessionId, exercise.Id);
+                    Exercises.Add(new ActiveExerciseViewModel(_repository, _prRepository, detail, _hapticService));
+                }
+                catch (Exception ex)
+                {
+                    await Shell.Current.DisplayAlertAsync("Ошибка", ex.Message, "OK");
+                }
+            };
 
-        await Shell.Current.Navigation.PushModalAsync(picker);
+            await Shell.Current.Navigation.PushModalAsync(picker);
+        }
+        finally
+        {
+            _isModifyingExercises = false;
+        }
     }
 
     [RelayCommand]
     public async Task RemoveExerciseAsync(ActiveExerciseViewModel item)
     {
-        if (item == null) return;
-        var confirm = await Shell.Current.DisplayAlertAsync(
-            "Удаление упражнения",
-            $"Удалить упражнение «{item.ExerciseName}» из текущей тренировки?",
-            "Да", "Нет");
-        if (!confirm) return;
-
+        if (item == null || _isModifyingExercises || _isEndingSession) return;
+        _isModifyingExercises = true;
         try
         {
+            var confirm = await Shell.Current.DisplayAlertAsync(
+                "Удаление упражнения",
+                $"Удалить упражнение «{item.ExerciseName}» из текущей тренировки?",
+                "Да", "Нет");
+            if (!confirm) return;
+
             await _repository.DeleteExerciseFromSessionAsync(item.WorkoutExerciseId);
             Exercises.Remove(item);
         }
         catch (Exception ex)
         {
             await Shell.Current.DisplayAlertAsync("Ошибка", ex.Message, "OK");
+        }
+        finally
+        {
+            _isModifyingExercises = false;
         }
     }
 
@@ -363,7 +441,7 @@ public partial class ActiveWorkoutViewModel : ObservableObject, IQueryAttributab
             StopTimer();
             var finishedSessionId = _sessionId;
             await _repository.FinishSessionAsync(finishedSessionId);
-            _ = SyncRemindersSafeAsync();
+            SyncRemindersSafeAsync().SafeFireAndForget(context: "ActiveWorkoutViewModel.Finish");
 
             _activeWorkoutTracker.NotifySessionFinished();
             WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.Workouts | DataChangeKind.Schedule));
@@ -405,7 +483,7 @@ public partial class ActiveWorkoutViewModel : ObservableObject, IQueryAttributab
 
             StopTimer();
             await _repository.DiscardSessionAsync(_sessionId);
-            _ = SyncRemindersSafeAsync();
+            SyncRemindersSafeAsync().SafeFireAndForget(context: "ActiveWorkoutViewModel.Discard");
 
             _activeWorkoutTracker.NotifySessionFinished();
             WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.Workouts | DataChangeKind.Schedule));

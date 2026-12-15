@@ -3,6 +3,7 @@ using CommunityToolkit.Maui.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using Myonic.Core.Async;
 using Myonic.Core.Models;
 using Myonic.Core.Services;
 using Myonic.Data;
@@ -74,14 +75,16 @@ public partial class SettingsViewModel : ObservableObject, IHasActiveWorkoutTrac
         {
             _appVersionText = $"{AppInfo.Current.VersionString} ({AppInfo.Current.BuildString})";
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[SettingsViewModel] AppInfo error: {ex}");
             _appVersionText = "1.0";
         }
 
         LoadDatabaseInfo();
     }
 
+    private readonly AsyncExecutionGate _dialogActionGate = new();
     private bool _aiKeyLoaded;
 
     public async Task LoadAsync()
@@ -114,7 +117,7 @@ public partial class SettingsViewModel : ObservableObject, IHasActiveWorkoutTrac
     private string _geminiApiKey = string.Empty;
 
     [ObservableProperty]
-    private string _selectedModel = "gemini-2.5-flash";
+    private string _selectedModel = AiProviderDefaults.GetDefaultModel(AiProviderType.Gemini);
 
     [ObservableProperty]
     private string _baseUrl = string.Empty;
@@ -223,37 +226,37 @@ public partial class SettingsViewModel : ObservableObject, IHasActiveWorkoutTrac
     partial void OnEnableUpcomingWorkoutRemindersChanged(bool value)
     {
         _notificationSettingsService.EnableUpcomingWorkoutReminders = value;
-        _ = _notificationService.SyncScheduledRemindersAsync();
+        SyncNotificationsSafelyAsync().SafeFireAndForget(context: "SettingsViewModel.UpcomingReminders");
     }
 
     partial void OnUpcomingWorkoutTimeChanged(TimeSpan value)
     {
         _notificationSettingsService.UpcomingWorkoutTime = value;
-        _ = _notificationService.SyncScheduledRemindersAsync();
+        SyncNotificationsSafelyAsync().SafeFireAndForget(context: "SettingsViewModel.UpcomingTime");
     }
 
     partial void OnEnableMissedWorkoutAlertsChanged(bool value)
     {
         _notificationSettingsService.EnableMissedWorkoutAlerts = value;
-        _ = _notificationService.SyncScheduledRemindersAsync();
+        SyncNotificationsSafelyAsync().SafeFireAndForget(context: "SettingsViewModel.MissedAlerts");
     }
 
     partial void OnMissedWorkoutTimeChanged(TimeSpan value)
     {
         _notificationSettingsService.MissedWorkoutTime = value;
-        _ = _notificationService.SyncScheduledRemindersAsync();
+        SyncNotificationsSafelyAsync().SafeFireAndForget(context: "SettingsViewModel.MissedTime");
     }
 
     partial void OnEnableWeightRemindersChanged(bool value)
     {
         _notificationSettingsService.EnableWeightReminders = value;
-        _ = _notificationService.SyncScheduledRemindersAsync();
+        SyncNotificationsSafelyAsync().SafeFireAndForget(context: "SettingsViewModel.WeightReminders");
     }
 
     partial void OnWeightReminderTimeChanged(TimeSpan value)
     {
         _notificationSettingsService.WeightReminderTime = value;
-        _ = _notificationService.SyncScheduledRemindersAsync();
+        SyncNotificationsSafelyAsync().SafeFireAndForget(context: "SettingsViewModel.WeightTime");
     }
 
     [RelayCommand]
@@ -349,20 +352,30 @@ public partial class SettingsViewModel : ObservableObject, IHasActiveWorkoutTrac
     }
 
     [RelayCommand]
-    public async Task SaveAiSettingsAsync()
+    public Task SaveAiSettingsAsync()
     {
-        var provider = (AiProviderType)SelectedProviderIndex;
-        _aiSettingsService.Provider = provider;
-        await _aiSettingsService.SaveApiKeyAsync(GeminiApiKey);
-        _aiSettingsService.SaveSelectedModel(SelectedModel);
-        _aiSettingsService.SaveBaseUrl(BaseUrl);
+        return _dialogActionGate.TryRunAsync(async () =>
+        {
+            try
+            {
+                var provider = (AiProviderType)SelectedProviderIndex;
+                _aiSettingsService.Provider = provider;
+                await _aiSettingsService.SaveApiKeyAsync(GeminiApiKey);
+                _aiSettingsService.SaveSelectedModel(SelectedModel);
+                _aiSettingsService.SaveBaseUrl(BaseUrl);
 
-        await Shell.Current.DisplayAlertAsync(
-            "Настройки ИИ сохранены",
-            string.IsNullOrWhiteSpace(GeminiApiKey)
-                ? "API-ключ удалён. Модуль ИИ-аналитики отключён."
-                : $"Провайдер {AiProviderDefaults.GetDisplayName(provider)}, модель ({SelectedModel}) и ключ сохранены.",
-            "OK");
+                await ShellUiHelper.SafeDisplayAlertAsync(
+                    "Настройки ИИ сохранены",
+                    string.IsNullOrWhiteSpace(GeminiApiKey)
+                        ? "API-ключ удалён. Модуль ИИ-аналитики отключён."
+                        : $"Провайдер {AiProviderDefaults.GetDisplayName(provider)}, модель ({SelectedModel}) и ключ сохранены.");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[SettingsViewModel] SaveAiSettingsAsync error: {ex}");
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка сохранения", $"Не удалось сохранить настройки ИИ: {ex.Message}");
+            }
+        });
     }
 
     [RelayCommand]
@@ -525,194 +538,213 @@ public partial class SettingsViewModel : ObservableObject, IHasActiveWorkoutTrac
     }
 
     [RelayCommand]
-    public async Task ImportJsonAsync()
+    public Task ImportJsonAsync()
     {
-        if (IsBusy) return;
-        try
+        if (IsBusy) return Task.CompletedTask;
+        return _dialogActionGate.TryRunAsync(async () =>
         {
-            var result = await FilePicker.Default.PickAsync(new PickOptions
+            try
             {
-                PickerTitle = "Выберите JSON-файл резервной копии Myonic"
-            });
+                var result = await FilePicker.Default.PickAsync(new PickOptions
+                {
+                    PickerTitle = "Выберите JSON-файл резервной копии Myonic"
+                });
 
-            if (result == null) return;
+                if (result == null) return;
 
-            bool confirm = await Shell.Current.DisplayAlertAsync(
-                "Подтверждение импорта",
-                $"Вы выбрали файл «{result.FileName}».\n\nВнимание: импорт перезапишет текущую базу тренировок и программ данными из файла!\n\nПродолжить?",
-                "Импортировать",
+                bool confirm = await ShellUiHelper.SafeDisplayConfirmAsync(
+                    "Подтверждение импорта",
+                    $"Вы выбрали файл «{result.FileName}».\n\nВнимание: импорт перезапишет текущую базу тренировок и программ данными из файла!\n\nПродолжить?",
+                    "Импортировать",
+                    "Отмена");
+
+                if (!confirm) return;
+
+                IsBusy = true;
+                BusyMessage = "Импорт данных из JSON...";
+
+                await using var stream = await result.OpenReadAsync();
+                var summary = await _backupService.ImportFromJsonStreamAsync(stream);
+
+                LoadDatabaseInfo();
+
+                if (summary.Success)
+                {
+                    WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.All));
+                    await SyncNotificationsSafelyAsync();
+                    await ShellUiHelper.SafeDisplayAlertAsync(
+                        "Импорт завершён",
+                        summary.ToDisplayString());
+                }
+                else
+                {
+                    await ShellUiHelper.SafeDisplayAlertAsync(
+                        "Ошибка импорта",
+                        summary.ErrorMessage ?? "Не удалось импортировать данные.");
+                }
+
+                await LoadBackupsListAsync();
+            }
+            catch (Exception ex)
+            {
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка импорта", ex.Message);
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+        });
+    }
+
+    [RelayCommand]
+    public Task RestoreBackupAsync(BackupFileInfo? backup)
+    {
+        if (backup == null || IsBusy) return Task.CompletedTask;
+
+        return _dialogActionGate.TryRunAsync(async () =>
+        {
+            bool confirm = await ShellUiHelper.SafeDisplayConfirmAsync(
+                "Восстановление из бэкапа",
+                $"Восстановить базу данных из резервной копии «{backup.FileName}» ({backup.DateFormatted})?\n\nВсе текущие тренировки, созданные после этой даты, будут заменены.",
+                "Восстановить",
                 "Отмена");
 
             if (!confirm) return;
 
             IsBusy = true;
-            BusyMessage = "Импорт данных из JSON...";
-
-            var jsonContent = await File.ReadAllTextAsync(result.FullPath);
-            var summary = await _backupService.ImportFromJsonAsync(jsonContent);
-
-            LoadDatabaseInfo();
-
-            if (summary.Success)
+            BusyMessage = "Восстановление базы данных...";
+            try
             {
+                if (backup.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                {
+                    await using var stream = File.OpenRead(backup.FilePath);
+                    var summary = await _backupService.ImportFromJsonStreamAsync(stream);
+                    if (!summary.Success)
+                    {
+                        await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", summary.ErrorMessage ?? "Ошибка восстановления.");
+                        return;
+                    }
+                }
+                else
+                {
+                    await _backupService.RestoreSqliteBackupAsync(backup.FilePath);
+                }
+
+                LoadDatabaseInfo();
                 WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.All));
                 await SyncNotificationsSafelyAsync();
-                await Shell.Current.DisplayAlertAsync(
-                    "Импорт завершён",
-                    summary.ToDisplayString(),
-                    "OK");
-            }
-            else
-            {
-                await Shell.Current.DisplayAlertAsync(
-                    "Ошибка импорта",
-                    summary.ErrorMessage ?? "Не удалось импортировать данные.",
-                    "OK");
-            }
 
-            await LoadBackupsListAsync();
-        }
-        catch (Exception ex)
-        {
-            await Shell.Current.DisplayAlertAsync("Ошибка импорта", ex.Message, "OK");
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+                await ShellUiHelper.SafeDisplayAlertAsync(
+                    "База данных восстановлена",
+                    $"Данные успешно восстановлены из копии «{backup.FileName}».");
+            }
+            catch (Exception ex)
+            {
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка восстановления", ex.Message);
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+        });
     }
 
     [RelayCommand]
-    public async Task RestoreBackupAsync(BackupFileInfo? backup)
+    public Task ShareBackupAsync(BackupFileInfo? backup)
     {
-        if (backup == null || IsBusy) return;
-
-        bool confirm = await Shell.Current.DisplayAlertAsync(
-            "Восстановление из бэкапа",
-            $"Восстановить базу данных из резервной копии «{backup.FileName}» ({backup.DateFormatted})?\n\nВсе текущие тренировки, созданные после этой даты, будут заменены.",
-            "Восстановить",
-            "Отмена");
-
-        if (!confirm) return;
-
-        IsBusy = true;
-        BusyMessage = "Восстановление базы данных...";
-        try
+        if (backup == null) return Task.CompletedTask;
+        return _dialogActionGate.TryRunAsync(async () =>
         {
-            if (backup.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            try
             {
-                var json = await File.ReadAllTextAsync(backup.FilePath);
-                var summary = await _backupService.ImportFromJsonAsync(json);
-                if (!summary.Success)
+                await Share.Default.RequestAsync(new ShareFileRequest
                 {
-                    await Shell.Current.DisplayAlertAsync("Ошибка", summary.ErrorMessage ?? "Ошибка восстановления.", "OK");
-                    return;
-                }
+                    Title = backup.FileName,
+                    File = new ShareFile(backup.FilePath)
+                });
             }
-            else
+            catch (Exception ex)
             {
-                await _backupService.RestoreSqliteBackupAsync(backup.FilePath);
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка отправки", ex.Message);
             }
-
-            LoadDatabaseInfo();
-            WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.All));
-            await SyncNotificationsSafelyAsync();
-
-            await Shell.Current.DisplayAlertAsync(
-                "База данных восстановлена",
-                $"Данные успешно восстановлены из копии «{backup.FileName}».",
-                "OK");
-        }
-        catch (Exception ex)
-        {
-            await Shell.Current.DisplayAlertAsync("Ошибка восстановления", ex.Message, "OK");
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        });
     }
 
     [RelayCommand]
-    public async Task ShareBackupAsync(BackupFileInfo? backup)
+    public Task DeleteBackupAsync(BackupFileInfo? backup)
     {
-        if (backup == null) return;
-        try
+        if (backup == null || IsBusy) return Task.CompletedTask;
+
+        return _dialogActionGate.TryRunAsync(async () =>
         {
-            await Share.Default.RequestAsync(new ShareFileRequest
+            try
             {
-                Title = backup.FileName,
-                File = new ShareFile(backup.FilePath)
-            });
-        }
-        catch (Exception ex)
-        {
-            await Shell.Current.DisplayAlertAsync("Ошибка отправки", ex.Message, "OK");
-        }
+                bool confirm = await ShellUiHelper.SafeDisplayConfirmAsync(
+                    "Удаление резервной копии",
+                    $"Удалить файл «{backup.FileName}»?",
+                    "Удалить",
+                    "Отмена");
+
+                if (!confirm) return;
+
+                await _backupService.DeleteBackupFileAsync(backup.FilePath);
+                await LoadBackupsListAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[SettingsViewModel] DeleteBackupAsync error: {ex}");
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка удаления", ex.Message);
+            }
+        });
     }
 
     [RelayCommand]
-    public async Task DeleteBackupAsync(BackupFileInfo? backup)
+    public Task ClearAllDataAsync()
     {
-        if (backup == null) return;
+        if (IsBusy) return Task.CompletedTask;
 
-        bool confirm = await Shell.Current.DisplayAlertAsync(
-            "Удаление резервной копии",
-            $"Удалить файл «{backup.FileName}»?",
-            "Удалить",
-            "Отмена");
-
-        if (!confirm) return;
-
-        await _backupService.DeleteBackupFileAsync(backup.FilePath);
-        await LoadBackupsListAsync();
-    }
-
-    [RelayCommand]
-    public async Task ClearAllDataAsync()
-    {
-        if (IsBusy) return;
-
-        // Step 1: First warning
-        bool step1 = await Shell.Current.DisplayAlertAsync(
-            "Очистить все данные?",
-            "Все тренировки, подходы, программы, замеры тела и цели будут безвозвратно удалены!\n\nБазовый справочник упражнений останется нетронутым.\n\nВы уверены?",
-            "Да, продолжить",
-            "Отмена");
-
-        if (!step1) return;
-
-        // Step 2: Final confirmation
-        bool step2 = await Shell.Current.DisplayAlertAsync(
-            "Подтверждение удаления",
-            "Это действие НЕЛЬЗЯ отменить. Вся ваша история силовых тренировок будет стёрта.\n\nРекомендуем сначала сделать резервную копию.\n\nТочно удалить все данные?",
-            "УДАЛИТЬ ВСЁ",
-            "Отмена");
-
-        if (!step2) return;
-
-        IsBusy = true;
-        BusyMessage = "Очистка пользовательских данных...";
-        try
+        return _dialogActionGate.TryRunAsync(async () =>
         {
-            await _backupService.ClearAllUserDataAsync(keepDefaultExercises: true);
-            LoadDatabaseInfo();
-            WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.All));
-            await SyncNotificationsSafelyAsync();
+            // Step 1: First warning
+            bool step1 = await ShellUiHelper.SafeDisplayConfirmAsync(
+                "Очистить все данные?",
+                "Все тренировки, подходы, программы, замеры тела и цели будут безвозвратно удалены!\n\nБазовый справочник упражнений останется нетронутым.\n\nВы уверены?",
+                "Да, продолжить",
+                "Отмена");
 
-            await Shell.Current.DisplayAlertAsync(
-                "Данные очищены",
-                "Все пользовательские данные успешно удалены. Базовые упражнения сохранены.",
-                "OK");
-        }
-        catch (Exception ex)
-        {
-            await Shell.Current.DisplayAlertAsync("Ошибка очистки", ex.Message, "OK");
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            if (!step1) return;
+
+            // Step 2: Final confirmation
+            bool step2 = await ShellUiHelper.SafeDisplayConfirmAsync(
+                "Подтверждение удаления",
+                "Это действие НЕЛЬЗЯ отменить. Вся ваша история силовых тренировок будет стёрта.\n\nРекомендуем сначала сделать резервную копию.\n\nТочно удалить все данные?",
+                "УДАЛИТЬ ВСЁ",
+                "Отмена");
+
+            if (!step2) return;
+
+            IsBusy = true;
+            BusyMessage = "Очистка пользовательских данных...";
+            try
+            {
+                await _backupService.ClearAllUserDataAsync(keepDefaultExercises: true);
+                LoadDatabaseInfo();
+                WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.All));
+                await SyncNotificationsSafelyAsync();
+
+                await ShellUiHelper.SafeDisplayAlertAsync(
+                    "Данные очищены",
+                    "Все пользовательские данные успешно удалены. Базовые упражнения сохранены.");
+            }
+            catch (Exception ex)
+            {
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка очистки", ex.Message);
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+        });
     }
 
     private async Task SyncNotificationsSafelyAsync()
@@ -745,8 +777,9 @@ public partial class SettingsViewModel : ObservableObject, IHasActiveWorkoutTrac
                 DatabaseSizeText = "0 КБ (новая)";
             }
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[SettingsViewModel] LoadDatabaseInfo error: {ex}");
             DatabaseSizeText = "Недоступно";
         }
     }

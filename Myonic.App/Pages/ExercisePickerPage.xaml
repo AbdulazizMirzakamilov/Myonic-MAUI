@@ -123,13 +123,15 @@
                                        TextColor="{DynamicResource KineticText}"
                                        FontSize="15"
                                        FontAttributes="Bold"
+                                       LineBreakMode="WordWrap"
                                        VerticalOptions="Center" />
 
-                                <HorizontalStackLayout Spacing="6" VerticalOptions="Center">
+                                <FlexLayout Wrap="Wrap" Direction="Row" AlignItems="Center" JustifyContent="Start">
                                     <Border BackgroundColor="{DynamicResource KineticSurface}"
                                             Stroke="{DynamicResource KineticBorderSubtleBrush}"
                                             StrokeShape="RoundRectangle 6"
                                             Padding="6,2"
+                                            Margin="0,0,6,4"
                                             IsVisible="{Binding HasMuscleGroup}">
                                         <Label Text="{Binding MuscleGroupText}"
                                                TextColor="{DynamicResource KineticIceBlue}"
@@ -139,13 +141,14 @@
                                     <Border BackgroundColor="{DynamicResource KineticSurface}"
                                             Stroke="{DynamicResource KineticBorderSubtleBrush}"
                                             StrokeShape="RoundRectangle 6"
-                                            Padding="6,2">
+                                            Padding="6,2"
+                                            Margin="0,0,6,4">
                                         <Label Text="{Binding TypeText}"
                                                TextColor="{DynamicResource KineticVolt}"
                                                FontSize="10"
                                                FontAttributes="Bold" />
                                     </Border>
-                                </HorizontalStackLayout>
+                                </FlexLayout>
                             </VerticalStackLayout>
                         </Grid>
                     </Border>

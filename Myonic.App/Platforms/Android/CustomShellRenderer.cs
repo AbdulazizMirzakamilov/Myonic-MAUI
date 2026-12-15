@@ -39,9 +39,16 @@ public class CustomBottomNavViewAppearanceTracker : ShellBottomNavViewAppearance
         {
             _themeChangedHandler = isDark =>
             {
-                if (_bottomView != null && _bottomView.IsAttachedToWindow)
+                var bottomView = _bottomView;
+                if (bottomView != null && bottomView.IsAttachedToWindow)
                 {
-                    _bottomView.Post(() => ApplyThemeColors(_bottomView, isDark));
+                    bottomView.Post(() =>
+                    {
+                        if (bottomView.IsAttachedToWindow)
+                        {
+                            ApplyThemeColors(bottomView, isDark);
+                        }
+                    });
                 }
             };
             _themeService.ThemeChanged += _themeChangedHandler;

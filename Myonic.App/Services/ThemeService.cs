@@ -175,13 +175,15 @@ public class ThemeService : IThemeService
                         insetsController.AppearanceLightNavigationBars = !isDark;
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
+                    System.Diagnostics.Debug.WriteLine($"[ThemeService] Android insets update error: {ex.Message}");
                 }
             });
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[ThemeService] Android system bars update error: {ex.Message}");
         }
     }
 #endif
@@ -197,8 +199,9 @@ public class ThemeService : IThemeService
                 App.ApplyWindowsTitleBar(window, isDark);
             }
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[ThemeService] Windows title bar update error: {ex.Message}");
         }
     }
 #endif

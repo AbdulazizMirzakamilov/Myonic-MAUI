@@ -156,7 +156,7 @@
                         StrokeThickness="1.5"
                         StrokeShape="RoundRectangle 14"
                         Padding="16,14">
-                    <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
                         <VerticalStackLayout Spacing="2" VerticalOptions="Center">
                             <Label Text="РАСЧЁТНЫЙ ВЕС"
                                    TextColor="{DynamicResource KineticVolt}"
@@ -164,7 +164,8 @@
                                    FontAttributes="Bold" />
                             <Label Text="{Binding PercentDetailText}"
                                    TextColor="{DynamicResource KineticTextSecondary}"
-                                   FontSize="13" />
+                                   FontSize="13"
+                                   LineBreakMode="WordWrap" />
                         </VerticalStackLayout>
                         <Label Grid.Column="1"
                                Text="{Binding PercentResultText}"

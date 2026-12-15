@@ -11,6 +11,7 @@ public partial class ProgramEditViewModel : ObservableObject, IQueryAttributable
 {
     private readonly ITrainingProgramRepository _repository;
     private TrainingProgram? _program;
+    private bool _isBusy;
 
     public ProgramEditViewModel(ITrainingProgramRepository repository)
     {
@@ -42,18 +43,21 @@ public partial class ProgramEditViewModel : ObservableObject, IQueryAttributable
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[ProgramEditViewModel] ApplyQueryAttributes error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось загрузить программу: {ex.Message}");
         }
     }
 
     [RelayCommand]
     private async Task SaveAsync()
     {
+        if (_isBusy) return;
         if (string.IsNullOrWhiteSpace(Name))
         {
             await Shell.Current.DisplayAlertAsync("Ошибка", "Введите название программы.", "OK");
             return;
         }
 
+        _isBusy = true;
         try
         {
             if (_program is null)
@@ -72,28 +76,50 @@ public partial class ProgramEditViewModel : ObservableObject, IQueryAttributable
             }
 
             WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.Programs | DataChangeKind.Schedule));
-            await Shell.Current.GoToAsync("..");
+            await ShellUiHelper.SafeGoToAsync("..");
         }
         catch (InvalidOperationException ex)
         {
-            await Shell.Current.DisplayAlertAsync("Ошибка", ex.Message, "OK");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", ex.Message);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ProgramEditViewModel] SaveAsync error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось сохранить программу: {ex.Message}");
+        }
+        finally
+        {
+            _isBusy = false;
         }
     }
 
     [RelayCommand]
     private async Task DeleteAsync()
     {
-        if (_program is null) return;
+        if (_program is null || _isBusy) return;
 
-        var confirmed = await Shell.Current.DisplayAlertAsync(
-            "Удалить программу",
-            $"Удалить «{_program.Name}»? Все тренировочные дни в ней будут удалены, история тренировок сохранится.",
-            "Удалить", "Отмена");
-        if (!confirmed) return;
+        _isBusy = true;
+        try
+        {
+            var confirmed = await ShellUiHelper.SafeDisplayConfirmAsync(
+                "Удалить программу",
+                $"Удалить «{_program.Name}»? Все тренировочные дни в ней будут удалены, история тренировок сохранится.",
+                "Удалить", "Отмена");
+            if (!confirmed) return;
 
-        await _repository.DeleteProgramAsync(_program.Id);
-        ProgramsViewModel.ClearPreferredProgramId();
-        WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.Programs | DataChangeKind.Schedule));
-        await Shell.Current.GoToAsync("..");
+            await _repository.DeleteProgramAsync(_program.Id);
+            ProgramsViewModel.ClearPreferredProgramId();
+            WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.Programs | DataChangeKind.Schedule));
+            await ShellUiHelper.SafeGoToAsync("..");
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ProgramEditViewModel] DeleteAsync error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось удалить программу: {ex.Message}");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
     }
 }

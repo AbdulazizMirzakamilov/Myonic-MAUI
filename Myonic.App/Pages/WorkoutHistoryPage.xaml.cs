@@ -10,15 +10,15 @@ public partial class WorkoutHistoryPage : ContentPage
     {
         InitializeComponent();
         BindingContext = _vm = vm;
+    }
 
-        _vm.RequestChartsRedraw += () =>
+    private void OnRequestChartsRedraw()
+    {
+        MainThread.BeginInvokeOnMainThread(() =>
         {
-            MainThread.BeginInvokeOnMainThread(() =>
-            {
-                VolumeChartView?.Invalidate();
-                FrequencyChartView?.Invalidate();
-            });
-        };
+            VolumeChartView?.Invalidate();
+            FrequencyChartView?.Invalidate();
+        });
     }
 
     protected override async void OnAppearing()
@@ -26,6 +26,10 @@ public partial class WorkoutHistoryPage : ContentPage
         base.OnAppearing();
         try
         {
+            _vm.RequestChartsRedraw -= OnRequestChartsRedraw;
+            _vm.RequestChartsRedraw += OnRequestChartsRedraw;
+            _vm.SubscribeThemeEvents();
+
             _vm.NotifyThemeChanged();
             await _vm.LoadHistoryAsync();
             VolumeChartView?.Invalidate();
@@ -34,6 +38,23 @@ public partial class WorkoutHistoryPage : ContentPage
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[WorkoutHistoryPage] OnAppearing error: {ex}");
+        }
+    }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        _vm.RequestChartsRedraw -= OnRequestChartsRedraw;
+        _vm.UnsubscribeThemeEvents();
+        _vm.CancelPendingLoads();
+    }
+
+    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
+    {
+        base.OnNavigatedFrom(args);
+        if (Navigation?.NavigationStack is { } stack && !stack.Contains(this))
+        {
+            _vm.Dispose();
         }
     }
 }

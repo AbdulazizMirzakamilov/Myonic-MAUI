@@ -2,17 +2,24 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Myonic.Core.Async;
+using Myonic.Core.Formatting;
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
+using Myonic.Core.Time;
+using Myonic.Services;
 
 namespace Myonic.ViewModels;
 
-public partial class GoalEditViewModel : ObservableObject, IQueryAttributable
+public partial class GoalEditViewModel : ObservableObject, IQueryAttributable, IDisposable
 {
     private readonly IGoalRepository _goalRepo;
     private readonly IExerciseRepository _exerciseRepo;
     private readonly IPersonalRecordRepository _prRepo;
     private readonly IBodyMeasurementRepository _bodyMeasurementRepo;
+    private readonly LatestRequestCoordinator _autofillCoordinator = new();
+    private bool _isBusy;
+    private bool _isDisposed;
 
     public GoalEditViewModel(
         IGoalRepository goalRepo,
@@ -56,20 +63,11 @@ public partial class GoalEditViewModel : ObservableObject, IQueryAttributable
     [ObservableProperty]
     private Exercise? _selectedExercise;
 
-    public ObservableCollection<string> BodyPartOptions { get; } =
-    [
-        "Бицепс",
-        "Грудь",
-        "Талия",
-        "Бёдра",
-        "Бедро",
-        "Шея",
-        "Икры",
-        "Процент жира"
-    ];
+    public ObservableCollection<string> BodyPartOptions { get; } = new(
+        BodyPartCatalog.All.Select(BodyPartCatalog.GetDisplayName));
 
     [ObservableProperty]
-    private string _selectedBodyPart = "Бицепс";
+    private string _selectedBodyPart = BodyPartCatalog.GetDisplayName(BodyPartMetric.Biceps);
 
     [ObservableProperty]
     private string _startValueText = "";
@@ -123,7 +121,7 @@ public partial class GoalEditViewModel : ObservableObject, IQueryAttributable
 
         if (!IsEditing)
         {
-            _ = HandleGoalTypeChangedAsync(value);
+            HandleGoalTypeChangedAsync(value).SafeFireAndForget(context: "GoalEditViewModel.OnGoalTypeIndexChanged");
         }
     }
 
@@ -135,7 +133,7 @@ public partial class GoalEditViewModel : ObservableObject, IQueryAttributable
             {
                 GoalTitle = $"{value.Name}";
             }
-            _ = FetchPrForExerciseAsync(value.Id);
+            FetchPrForExerciseAsync(value.Id).SafeFireAndForget(context: "GoalEditViewModel.OnSelectedExerciseChanged");
         }
     }
 
@@ -144,7 +142,7 @@ public partial class GoalEditViewModel : ObservableObject, IQueryAttributable
         if (!IsEditing && IsMeasurementGoal)
         {
             GoalTitle = $"Обхват: {value}";
-            _ = FetchMeasurementForPartAsync(value);
+            FetchMeasurementForPartAsync(value).SafeFireAndForget(context: "GoalEditViewModel.OnSelectedBodyPartChanged");
         }
     }
 
@@ -167,6 +165,7 @@ public partial class GoalEditViewModel : ObservableObject, IQueryAttributable
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[GoalEditViewModel] ApplyQueryAttributes error: {ex}");
+            await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось загрузить цель: {ex.Message}");
         }
     }
 
@@ -199,19 +198,22 @@ public partial class GoalEditViewModel : ObservableObject, IQueryAttributable
 
     private async Task HandleGoalTypeChangedAsync(int typeIndex)
     {
+        var token = _autofillCoordinator.BeginRequest(out var version);
         switch (typeIndex)
         {
             case 0: // ExerciseWeight
                 if (SelectedExercise != null)
                 {
                     GoalTitle = SelectedExercise.Name;
-                    await FetchPrForExerciseAsync(SelectedExercise.Id);
+                    await FetchPrForExerciseInternalAsync(SelectedExercise.Id, version, token);
                 }
                 break;
 
             case 1: // BodyWeight
                 GoalTitle = "Целевой вес тела";
                 var latestWeight = await _bodyMeasurementRepo.GetLatestAsync();
+                if (!_autofillCoordinator.IsCurrent(version, token)) return;
+
                 if (latestWeight != null && latestWeight.WeightKg > 0)
                 {
                     StartValueText = latestWeight.WeightKg.ToString("F1", CultureInfo.InvariantCulture);
@@ -227,9 +229,9 @@ public partial class GoalEditViewModel : ObservableObject, IQueryAttributable
                 break;
 
             case 2: // BodyMeasurement
-                SelectedBodyPart = "Бицепс";
+                SelectedBodyPart = BodyPartCatalog.GetDisplayName(BodyPartMetric.Biceps);
                 GoalTitle = $"Обхват: {SelectedBodyPart}";
-                await FetchMeasurementForPartAsync(SelectedBodyPart);
+                await FetchMeasurementForPartInternalAsync(SelectedBodyPart, version, token);
                 break;
 
             case 3: // WorkoutsFrequency
@@ -241,9 +243,17 @@ public partial class GoalEditViewModel : ObservableObject, IQueryAttributable
         }
     }
 
-    private async Task FetchPrForExerciseAsync(int exerciseId)
+    private Task FetchPrForExerciseAsync(int exerciseId)
+    {
+        var token = _autofillCoordinator.BeginRequest(out var version);
+        return FetchPrForExerciseInternalAsync(exerciseId, version, token);
+    }
+
+    private async Task FetchPrForExerciseInternalAsync(int exerciseId, long version, CancellationToken token)
     {
         var maxWeightPr = await _prRepo.GetBestRecordAsync(exerciseId, RecordType.MaxWeight);
+        if (!_autofillCoordinator.IsCurrent(version, token)) return;
+
         if (maxWeightPr != null && maxWeightPr.Weight > 0)
         {
             StartValueText = maxWeightPr.Weight.ToString("F1", CultureInfo.InvariantCulture);
@@ -258,25 +268,20 @@ public partial class GoalEditViewModel : ObservableObject, IQueryAttributable
         }
     }
 
-    private async Task FetchMeasurementForPartAsync(string partName)
+    private Task FetchMeasurementForPartAsync(string partName)
+    {
+        var token = _autofillCoordinator.BeginRequest(out var version);
+        return FetchMeasurementForPartInternalAsync(partName, version, token);
+    }
+
+    private async Task FetchMeasurementForPartInternalAsync(string partName, long version, CancellationToken token)
     {
         var latest = await _bodyMeasurementRepo.GetLatestAsync();
-        double val = 0;
-        if (latest != null)
-        {
-            val = partName switch
-            {
-                "Бицепс" => latest.BicepsCm ?? 0,
-                "Грудь" => latest.ChestCm ?? 0,
-                "Талия" => latest.WaistCm ?? 0,
-                "Бёдра" => latest.HipsCm ?? 0,
-                "Бедро" => latest.ThighCm ?? 0,
-                "Шея" => latest.NeckCm ?? 0,
-                "Икры" or "Голень" => latest.CalfCm ?? 0,
-                "Процент жира" => latest.BodyFatPercentage ?? 0,
-                _ => 0
-            };
-        }
+        if (!_autofillCoordinator.IsCurrent(version, token)) return;
+
+        double val = latest != null
+            ? BodyPartCatalog.ExtractLatestValue([latest], partName) ?? 0
+            : 0;
 
         if (val > 0)
         {
@@ -315,7 +320,7 @@ public partial class GoalEditViewModel : ObservableObject, IQueryAttributable
         }
         else if (goal.Type == GoalType.BodyMeasurement && !string.IsNullOrWhiteSpace(goal.BodyPart))
         {
-            var normalizedPart = goal.BodyPart == "Голень" ? "Икры" : goal.BodyPart;
+            var normalizedPart = BodyPartCatalog.GetDisplayName(goal.BodyPart);
             if (!BodyPartOptions.Contains(normalizedPart))
                 BodyPartOptions.Add(normalizedPart);
             SelectedBodyPart = normalizedPart;
@@ -325,125 +330,149 @@ public partial class GoalEditViewModel : ObservableObject, IQueryAttributable
     [RelayCommand]
     public async Task SaveAsync()
     {
-        if (string.IsNullOrWhiteSpace(GoalTitle))
+        if (_isBusy) return;
+        _isBusy = true;
+        try
         {
-            await Shell.Current.DisplayAlertAsync("Ошибка", "Введите название цели.", "OK");
-            return;
-        }
-
-        if (!TryParseNumber(StartValueText, out var startVal) || startVal < 0)
-        {
-            await Shell.Current.DisplayAlertAsync("Ошибка", "Введите корректное начальное значение.", "OK");
-            return;
-        }
-
-        if (!TryParseNumber(TargetValueText, out var targetVal) || targetVal <= 0)
-        {
-            await Shell.Current.DisplayAlertAsync("Ошибка", "Введите корректное целевое значение (больше 0).", "OK");
-            return;
-        }
-
-        if (Math.Abs(startVal - targetVal) < 0.0001)
-        {
-            await Shell.Current.DisplayAlertAsync("Ошибка", "Целевое значение должно отличаться от начального.", "OK");
-            return;
-        }
-
-        double curVal = startVal;
-        if (TryParseNumber(CurrentValueText, out var parsedCur) && parsedCur >= 0)
-        {
-            curVal = parsedCur;
-        }
-
-        Goal goal;
-        if (IsEditing)
-        {
-            var existing = await _goalRepo.GetByIdAsync(_goalId);
-            if (existing == null) return;
-            goal = existing;
-        }
-        else
-        {
-            goal = new Goal();
-        }
-
-        goal.Title = GoalTitle.Trim();
-        goal.Type = (GoalType)GoalTypeIndex;
-        goal.StartValue = startVal;
-        goal.TargetValue = targetVal;
-        goal.CurrentValue = curVal;
-        goal.TargetDate = HasTargetDate ? TargetDate.Date : null;
-        goal.Status = (GoalStatus)StatusIndex;
-        if (goal.Status == GoalStatus.Achieved && !goal.AchievedAt.HasValue)
-            goal.AchievedAt = DateTime.UtcNow;
-        else if (goal.Status != GoalStatus.Achieved)
-            goal.AchievedAt = null;
-        goal.Notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim();
-
-        if (goal.Type == GoalType.ExerciseWeight)
-        {
-            if (SelectedExercise == null)
+            if (string.IsNullOrWhiteSpace(GoalTitle))
             {
-                await Shell.Current.DisplayAlertAsync("Ошибка", "Выберите упражнение из списка.", "OK");
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", "Введите название цели.");
                 return;
             }
-            goal.ExerciseId = SelectedExercise.Id;
-            goal.ExerciseName = SelectedExercise.Name;
-            goal.BodyPart = null;
-        }
-        else if (goal.Type == GoalType.BodyMeasurement)
-        {
-            goal.ExerciseId = null;
-            goal.ExerciseName = null;
-            goal.BodyPart = SelectedBodyPart;
-        }
-        else
-        {
-            goal.ExerciseId = null;
-            goal.ExerciseName = null;
-            goal.BodyPart = null;
-        }
 
-        if (IsEditing)
-        {
-            await _goalRepo.UpdateAsync(goal);
-        }
-        else
-        {
-            await _goalRepo.AddAsync(goal);
-        }
+            if (!NumberParsingHelper.TryParseDouble(StartValueText, out var startVal) || startVal < 0)
+            {
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", "Введите корректное начальное значение.");
+                return;
+            }
 
-        await Shell.Current.GoToAsync("..");
+            if (!NumberParsingHelper.TryParseDouble(TargetValueText, out var targetVal) || targetVal <= 0)
+            {
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", "Введите корректное целевое значение (больше 0).");
+                return;
+            }
+
+            if (Math.Abs(startVal - targetVal) < 0.0001)
+            {
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", "Целевое значение должно отличаться от начального.");
+                return;
+            }
+
+            double curVal = startVal;
+            if (NumberParsingHelper.TryParseDouble(CurrentValueText, out var parsedCur) && parsedCur >= 0)
+            {
+                curVal = parsedCur;
+            }
+
+            Goal goal;
+            if (IsEditing)
+            {
+                var existing = await _goalRepo.GetByIdAsync(_goalId);
+                if (existing == null) return;
+                goal = existing;
+            }
+            else
+            {
+                goal = new Goal();
+            }
+
+            goal.Title = GoalTitle.Trim();
+            goal.Type = (GoalType)GoalTypeIndex;
+            goal.StartValue = startVal;
+            goal.TargetValue = targetVal;
+            goal.CurrentValue = curVal;
+            goal.TargetDate = HasTargetDate ? DateTimeNormalization.NormalizeCalendarDate(TargetDate) : null;
+            goal.Status = (GoalStatus)StatusIndex;
+            if (goal.Status == GoalStatus.Achieved && !goal.AchievedAt.HasValue)
+                goal.AchievedAt = DateTime.UtcNow;
+            else if (goal.Status != GoalStatus.Achieved)
+                goal.AchievedAt = null;
+            goal.Notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim();
+
+            if (goal.Type == GoalType.ExerciseWeight)
+            {
+                if (SelectedExercise == null)
+                {
+                    await Shell.Current.DisplayAlertAsync("Ошибка", "Выберите упражнение из списка.", "OK");
+                    return;
+                }
+                goal.ExerciseId = SelectedExercise.Id;
+                goal.ExerciseName = SelectedExercise.Name;
+                goal.BodyPart = null;
+            }
+            else if (goal.Type == GoalType.BodyMeasurement)
+            {
+                goal.ExerciseId = null;
+                goal.ExerciseName = null;
+                goal.BodyPart = BodyPartCatalog.TryParse(SelectedBodyPart, out var metric)
+                    ? BodyPartCatalog.GetStorageKey(metric)
+                    : SelectedBodyPart;
+            }
+            else
+            {
+                goal.ExerciseId = null;
+                goal.ExerciseName = null;
+                goal.BodyPart = null;
+            }
+
+            if (IsEditing)
+            {
+                await _goalRepo.UpdateAsync(goal);
+            }
+            else
+            {
+                await _goalRepo.AddAsync(goal);
+            }
+
+            await Shell.Current.GoToAsync("..");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
     }
 
     [RelayCommand]
     public async Task DeleteAsync()
     {
-        if (!IsEditing) return;
+        if (!IsEditing || _isBusy) return;
+        _isBusy = true;
+        try
+        {
+            bool confirm = await Shell.Current.DisplayAlertAsync(
+                "Удаление цели",
+                "Вы действительно хотите удалить эту цель?",
+                "Удалить",
+                "Отмена");
 
-        bool confirm = await Shell.Current.DisplayAlertAsync(
-            "Удаление цели",
-            "Вы действительно хотите удалить эту цель?",
-            "Удалить",
-            "Отмена");
+            if (!confirm) return;
 
-        if (!confirm) return;
-
-        await _goalRepo.DeleteAsync(_goalId);
-        await Shell.Current.GoToAsync("..");
+            await _goalRepo.DeleteAsync(_goalId);
+            await Shell.Current.GoToAsync("..");
+        }
+        finally
+        {
+            _isBusy = false;
+        }
     }
 
     [RelayCommand]
-    public async Task CancelAsync()
+    public Task CancelAsync()
     {
-        await Shell.Current.GoToAsync("..");
+        if (_isBusy) return Task.CompletedTask;
+        return ShellUiHelper.SafeGoToAsync("..");
     }
 
-    private static bool TryParseNumber(string? text, out double value)
+    public void CancelAutofill()
     {
-        value = 0;
-        if (string.IsNullOrWhiteSpace(text)) return false;
-        var normalized = text.Trim().Replace(',', '.');
-        return double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+        if (_isDisposed) return;
+        _autofillCoordinator.CancelCurrent();
+    }
+
+    public void Dispose()
+    {
+        if (_isDisposed) return;
+        _isDisposed = true;
+        _autofillCoordinator.Dispose();
     }
 }

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Myonic.Core.Async;
 using Myonic.Core.Models;
 using Myonic.Core.Repositories;
 using Myonic.Pages;
@@ -27,26 +28,19 @@ public partial class MuscleGroupFilterItem : ObservableObject
     private bool _isSelected;
 }
 
-internal static class ExerciseTypeExtensions
-{
-    public static string ToDisplayText(this ExerciseType type) => type switch
-    {
-        ExerciseType.Compound => "Базовое",
-        ExerciseType.Isolation => "Изолирующее",
-        _ => type.ToString()
-    };
-}
-
 public partial class ExercisesViewModel : ObservableObject, IHasActiveWorkoutTracker, IDisposable
 {
     private const int PageSize = 30;
     private readonly IExerciseRepository _repository;
     private readonly IThemeService? _themeService;
     private readonly Action<bool>? _themeChangedHandler;
+    private readonly AsyncExecutionGate _navigationGate = new();
     private readonly List<ExerciseListItem> _allFilteredExercises = [];
+    private readonly object _searchCtsLock = new();
     private int _loadedCount;
     private int _loadRequestId;
     private CancellationTokenSource? _searchCts;
+    private bool _isDisposed;
     public IActiveWorkoutTracker? ActiveWorkoutTracker { get; }
 
     public ExercisesViewModel(
@@ -62,7 +56,30 @@ public partial class ExercisesViewModel : ObservableObject, IHasActiveWorkoutTra
         if (_themeService != null)
         {
             _themeChangedHandler = _ => MainThread.BeginInvokeOnMainThread(NotifyThemeChanged);
-            _themeService.ThemeChanged += _themeChangedHandler;
+        }
+    }
+
+    public void SubscribeThemeEvents()
+    {
+        if (_isDisposed || _themeService == null || _themeChangedHandler == null) return;
+        _themeService.ThemeChanged -= _themeChangedHandler;
+        _themeService.ThemeChanged += _themeChangedHandler;
+    }
+
+    public void UnsubscribeThemeEvents()
+    {
+        if (_themeService != null && _themeChangedHandler != null)
+        {
+            _themeService.ThemeChanged -= _themeChangedHandler;
+        }
+    }
+
+    public void CancelPendingSearch()
+    {
+        lock (_searchCtsLock)
+        {
+            _searchCts?.Cancel();
+            _searchCts = null;
         }
     }
 
@@ -98,6 +115,12 @@ public partial class ExercisesViewModel : ObservableObject, IHasActiveWorkoutTra
     private bool _hasNoExercises;
 
     [ObservableProperty]
+    private bool _hasLoadError;
+
+    [ObservableProperty]
+    private string _loadErrorMessage = string.Empty;
+
+    [ObservableProperty]
     private string _countText = string.Empty;
 
     public bool IsAllFilter => FilterIndex == 0;
@@ -120,35 +143,57 @@ public partial class ExercisesViewModel : ObservableObject, IHasActiveWorkoutTra
 
     partial void OnSearchTextChanged(string value)
     {
-        _searchCts?.Cancel();
-        _searchCts?.Dispose();
-        _searchCts = new CancellationTokenSource();
-        var token = _searchCts.Token;
+        if (_isDisposed) return;
 
-        _ = Task.Run(async () =>
+        var cts = new CancellationTokenSource();
+        CancellationTokenSource? oldCts;
+        lock (_searchCtsLock)
         {
-            try
+            oldCts = _searchCts;
+            _searchCts = cts;
+        }
+        oldCts?.Cancel();
+
+        DebounceSearchAsync(cts).SafeFireAndForget(context: "ExercisesViewModel.DebounceSearch");
+    }
+
+    private async Task DebounceSearchAsync(CancellationTokenSource cts)
+    {
+        try
+        {
+            await Task.Delay(250, cts.Token);
+            if (!cts.IsCancellationRequested && !_isDisposed)
             {
-                await Task.Delay(250, token);
-                if (!token.IsCancellationRequested)
+                await MainThread.InvokeOnMainThreadAsync(() => LoadAsync(cts.Token));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ExercisesViewModel] Search debounce error: {ex}");
+        }
+        finally
+        {
+            lock (_searchCtsLock)
+            {
+                if (ReferenceEquals(_searchCts, cts))
                 {
-                    await MainThread.InvokeOnMainThreadAsync(LoadAsync);
+                    _searchCts = null;
                 }
             }
-            catch (OperationCanceledException)
-            {
-            }
-        });
+            cts.Dispose();
+        }
     }
 
     public void Dispose()
     {
-        if (_themeService != null && _themeChangedHandler != null)
-        {
-            _themeService.ThemeChanged -= _themeChangedHandler;
-        }
-        _searchCts?.Cancel();
-        _searchCts?.Dispose();
+        if (_isDisposed) return;
+        _isDisposed = true;
+        UnsubscribeThemeEvents();
+        CancelPendingSearch();
+        Interlocked.Increment(ref _loadRequestId);
     }
 
     [RelayCommand]
@@ -160,7 +205,7 @@ public partial class ExercisesViewModel : ObservableObject, IHasActiveWorkoutTra
             OnPropertyChanged(nameof(IsAllFilter));
             OnPropertyChanged(nameof(IsCompoundFilter));
             OnPropertyChanged(nameof(IsIsolationFilter));
-            _ = LoadAsync();
+            LoadAsync().SafeFireAndForget(context: "ExercisesViewModel.SelectFilter");
         }
     }
 
@@ -184,7 +229,7 @@ public partial class ExercisesViewModel : ObservableObject, IHasActiveWorkoutTra
             item.IsSelected = item.Group == SelectedMuscleGroup;
         }
 
-        _ = LoadAsync();
+        LoadAsync().SafeFireAndForget(context: "ExercisesViewModel.SelectMuscleGroup");
     }
 
     [RelayCommand]
@@ -201,56 +246,86 @@ public partial class ExercisesViewModel : ObservableObject, IHasActiveWorkoutTra
     }
 
     [RelayCommand]
-    public async Task LoadAsync()
+    public Task LoadAsync() => LoadAsync(CancellationToken.None);
+
+    private async Task LoadAsync(CancellationToken cancellationToken)
     {
+        if (_isDisposed || cancellationToken.IsCancellationRequested) return;
+
         var requestId = Interlocked.Increment(ref _loadRequestId);
-        ExerciseType? typeFilter = FilterIndex switch
+        HasLoadError = false;
+        LoadErrorMessage = string.Empty;
+
+        try
         {
-            1 => ExerciseType.Compound,
-            2 => ExerciseType.Isolation,
-            _ => null
-        };
+            ExerciseType? typeFilter = FilterIndex switch
+            {
+                1 => ExerciseType.Compound,
+                2 => ExerciseType.Isolation,
+                _ => null
+            };
 
-        var items = await _repository.GetAllAsync(SearchText, SelectedMuscleGroup, typeFilter);
-        if (requestId != _loadRequestId) return;
+            var items = await _repository.GetAllAsync(SearchText, SelectedMuscleGroup, typeFilter);
+            if (_isDisposed || cancellationToken.IsCancellationRequested || requestId != _loadRequestId) return;
 
-        _allFilteredExercises.Clear();
-        foreach (var e in items)
-        {
-            var hasMuscleGroup = e.MuscleGroup != MuscleGroup.None;
-            var muscleGroupText = hasMuscleGroup ? e.MuscleGroup.ToDisplayText() : string.Empty;
-            var secondaryText = e.SecondaryMuscleGroup.HasValue ? e.SecondaryMuscleGroup.Value.ToDisplayText() : null;
+            _allFilteredExercises.Clear();
+            foreach (var e in items)
+            {
+                var hasMuscleGroup = e.MuscleGroup != MuscleGroup.None;
+                var muscleGroupText = hasMuscleGroup ? e.MuscleGroup.ToDisplayText() : string.Empty;
+                var secondaryText = e.SecondaryMuscleGroup.HasValue ? e.SecondaryMuscleGroup.Value.ToDisplayText() : null;
 
-            _allFilteredExercises.Add(new ExerciseListItem(
-                e.Id,
-                e.Name,
-                e.Type.ToDisplayText(),
-                e.Type == ExerciseType.Compound,
-                muscleGroupText,
-                hasMuscleGroup,
-                !hasMuscleGroup,
-                secondaryText));
+                _allFilteredExercises.Add(new ExerciseListItem(
+                    e.Id,
+                    e.Name,
+                    e.Type.ToDisplayText(),
+                    e.Type == ExerciseType.Compound,
+                    muscleGroupText,
+                    hasMuscleGroup,
+                    !hasMuscleGroup,
+                    secondaryText));
+            }
+
+            Exercises.Clear();
+            _loadedCount = Math.Min(PageSize, _allFilteredExercises.Count);
+            for (int i = 0; i < _loadedCount; i++)
+            {
+                Exercises.Add(_allFilteredExercises[i]);
+            }
+
+            HasExercises = _allFilteredExercises.Count > 0;
+            HasNoExercises = !HasExercises;
+            CountText = $"Всего: {_allFilteredExercises.Count}";
         }
-
-        Exercises.Clear();
-        _loadedCount = Math.Min(PageSize, _allFilteredExercises.Count);
-        for (int i = 0; i < _loadedCount; i++)
+        catch (OperationCanceledException)
         {
-            Exercises.Add(_allFilteredExercises[i]);
         }
-
-        HasExercises = _allFilteredExercises.Count > 0;
-        HasNoExercises = !HasExercises;
-        CountText = $"Всего: {_allFilteredExercises.Count}";
+        catch (Exception ex)
+        {
+            if (requestId == _loadRequestId && !_isDisposed)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ExercisesViewModel] LoadAsync error: {ex}");
+                HasLoadError = true;
+                LoadErrorMessage = ShellUiHelper.FormatLoadErrorMessage(ex, "Не удалось загрузить упражнения.");
+            }
+        }
     }
 
     [RelayCommand]
-    private Task AddAsync() => Shell.Current.GoToAsync(nameof(ExerciseEditPage));
+    private Task AddAsync() =>
+        ShellUiHelper.SafeGoToAsync(nameof(ExerciseEditPage), gate: _navigationGate, context: "ExercisesViewModel.Add");
 
     [RelayCommand]
-    private Task OpenRecordsAsync() => Shell.Current.GoToAsync(nameof(PersonalRecordsPage));
+    private Task OpenRecordsAsync() =>
+        ShellUiHelper.SafeGoToAsync(nameof(PersonalRecordsPage), gate: _navigationGate, context: "ExercisesViewModel.OpenRecords");
 
     [RelayCommand]
-    private Task OpenAsync(ExerciseListItem item) =>
-        Shell.Current.GoToAsync($"{nameof(ExerciseDetailPage)}?id={item.Id}");
+    private Task OpenAsync(ExerciseListItem? item)
+    {
+        if (item == null) return Task.CompletedTask;
+        return ShellUiHelper.SafeGoToAsync(
+            $"{nameof(ExerciseDetailPage)}?id={item.Id}",
+            gate: _navigationGate,
+            context: "ExercisesViewModel.Open");
+    }
 }

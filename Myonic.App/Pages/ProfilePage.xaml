@@ -16,6 +16,10 @@
             <!-- Active Workout Banner (Sticky Top) -->
             <views:ActiveWorkoutBannerView />
 
+            <views:LoadErrorBannerView HasError="{Binding HasLoadError}"
+                                       ErrorMessage="{Binding LoadErrorMessage}"
+                                       RetryCommand="{Binding LoadCommand}" />
+
             <!-- Page Header -->
             <VerticalStackLayout VerticalOptions="Center" Spacing="2">
                 <Label Text="ПРОФИЛЬ"

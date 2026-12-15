@@ -50,6 +50,10 @@
                 <!-- Active Workout Banner -->
                 <views:ActiveWorkoutBannerView />
 
+                <views:LoadErrorBannerView HasError="{Binding HasLoadError}"
+                                           ErrorMessage="{Binding LoadErrorMessage}"
+                                           RetryCommand="{Binding LoadCommand}" />
+
                 <!-- Summary Stats Card -->
                 <Border BackgroundColor="{DynamicResource KineticSurface}"
                         Stroke="{DynamicResource KineticBorderBrush}"
@@ -172,10 +176,11 @@
                                         </Grid>
 
                                         <!-- Values summary + Remaining -->
-                                        <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalOptions="Center">
                                             <Label Text="{Binding ValuesSummaryText}"
                                                    TextColor="{DynamicResource KineticTextSecondary}"
                                                    FontSize="12"
+                                                   LineBreakMode="WordWrap"
                                                    VerticalOptions="Center" />
 
                                             <Label Grid.Column="1"
@@ -183,6 +188,7 @@
                                                    TextColor="{DynamicResource KineticVolt}"
                                                    FontSize="12"
                                                    FontAttributes="Bold"
+                                                   HorizontalTextAlignment="End"
                                                    VerticalOptions="Center" />
                                         </Grid>
 
@@ -273,10 +279,11 @@
                                             </Border>
                                         </Grid>
 
-                                        <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalOptions="Center">
                                             <Label Text="{Binding ValuesSummaryText}"
                                                    TextColor="{DynamicResource KineticTextMuted}"
                                                    FontSize="12"
+                                                   LineBreakMode="WordWrap"
                                                    VerticalOptions="Center" />
 
                                             <Label Grid.Column="1"
@@ -284,6 +291,7 @@
                                                    TextColor="{DynamicResource KineticVolt}"
                                                    FontSize="12"
                                                    FontAttributes="Bold"
+                                                   HorizontalTextAlignment="End"
                                                    VerticalOptions="Center" />
                                         </Grid>
 

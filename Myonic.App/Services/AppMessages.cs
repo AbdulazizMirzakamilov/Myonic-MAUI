@@ -13,3 +13,5 @@ public enum DataChangeKind
 }
 
 public sealed class DataChangedMessage(DataChangeKind value) : ValueChangedMessage<DataChangeKind>(value);
+
+public sealed class AppResumedMessage;

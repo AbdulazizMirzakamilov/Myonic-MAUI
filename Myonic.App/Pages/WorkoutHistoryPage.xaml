@@ -28,6 +28,10 @@
             <VerticalStackLayout Spacing="16" Padding="0,0,0,32">
 
                 <!-- Period Filter Pills -->
+                <views:LoadErrorBannerView HasError="{Binding HasLoadError}"
+                                           ErrorMessage="{Binding LoadErrorMessage}"
+                                           RetryCommand="{Binding LoadHistoryCommand}" />
+
                 <Border BackgroundColor="{DynamicResource KineticSurface}"
                         Stroke="{DynamicResource KineticBorderBrush}"
                         StrokeThickness="1"
@@ -169,12 +173,12 @@
                                 Padding="12">
                             <VerticalStackLayout Spacing="3">
                                 <Label Text="ПОДХОДЫ И ПОВТОРЫ" TextColor="{DynamicResource KineticTextMuted}" FontSize="10" FontAttributes="Bold" />
-                                <HorizontalStackLayout Spacing="4">
-                                    <Label Text="{Binding TotalSets}" TextColor="{DynamicResource KineticText}" FontSize="18" FontAttributes="Bold" />
-                                    <Label Text="сет /" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" VerticalOptions="End" Margin="0,0,0,2" />
-                                    <Label Text="{Binding TotalReps}" TextColor="{DynamicResource KineticIceBlue}" FontSize="18" FontAttributes="Bold" />
-                                    <Label Text="повт" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" VerticalOptions="End" Margin="0,0,0,2" />
-                                </HorizontalStackLayout>
+                                <FlexLayout Wrap="Wrap" Direction="Row" AlignItems="End" JustifyContent="Start">
+                                    <Label Text="{Binding TotalSets}" TextColor="{DynamicResource KineticText}" FontSize="18" FontAttributes="Bold" Margin="0,0,4,0" />
+                                    <Label Text="сет /" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" Margin="0,0,4,2" />
+                                    <Label Text="{Binding TotalReps}" TextColor="{DynamicResource KineticIceBlue}" FontSize="18" FontAttributes="Bold" Margin="0,0,4,0" />
+                                    <Label Text="повт" TextColor="{DynamicResource KineticTextMuted}" FontSize="12" Margin="0,0,0,2" />
+                                </FlexLayout>
                                 <Label Text="Общая нагрузка" TextColor="{DynamicResource KineticTextSecondary}" FontSize="11" />
                             </VerticalStackLayout>
                         </Border>
@@ -235,15 +239,17 @@
                             StrokeShape="RoundRectangle 14"
                             Padding="16">
                         <VerticalStackLayout Spacing="10">
-                            <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalOptions="Center">
                                 <VerticalStackLayout Spacing="2">
                                     <Label Text="ДИНАМИКА ТОННАЖА ПО НЕДЕЛЯМ"
                                            TextColor="{DynamicResource KineticTextMuted}"
                                            FontSize="11"
-                                           FontAttributes="Bold" />
+                                           FontAttributes="Bold"
+                                           LineBreakMode="WordWrap" />
                                     <Label Text="Суммарный тоннаж (кг/т)"
                                            TextColor="{DynamicResource KineticTextSecondary}"
-                                           FontSize="13" />
+                                           FontSize="13"
+                                           LineBreakMode="WordWrap" />
                                 </VerticalStackLayout>
                                 <HorizontalStackLayout Grid.Column="1" Spacing="6" VerticalOptions="Center">
                                     <BoxView WidthRequest="10" HeightRequest="10" Color="{DynamicResource KineticVolt}" CornerRadius="2" />
@@ -264,15 +270,17 @@
                             StrokeShape="RoundRectangle 14"
                             Padding="16">
                         <VerticalStackLayout Spacing="10">
-                            <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalOptions="Center">
                                 <VerticalStackLayout Spacing="2">
                                     <Label Text="ЧАСТОТА ТРЕНИРОВОК В НЕДЕЛЮ"
                                            TextColor="{DynamicResource KineticTextMuted}"
                                            FontSize="11"
-                                           FontAttributes="Bold" />
+                                           FontAttributes="Bold"
+                                           LineBreakMode="WordWrap" />
                                     <Label Text="Количество проведённых тренировок"
                                            TextColor="{DynamicResource KineticTextSecondary}"
-                                           FontSize="13" />
+                                           FontSize="13"
+                                           LineBreakMode="WordWrap" />
                                 </VerticalStackLayout>
                                 <HorizontalStackLayout Grid.Column="1" Spacing="6" VerticalOptions="Center">
                                     <BoxView WidthRequest="10" HeightRequest="10" Color="{DynamicResource KineticIceBlue}" CornerRadius="2" />
@@ -338,11 +346,12 @@
                                 <BindableLayout.ItemTemplate>
                                     <DataTemplate x:DataType="models:MuscleGroupDistributionItem">
                                         <VerticalStackLayout Spacing="4">
-                                            <Grid ColumnDefinitions="*,Auto">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                 <Label Text="{Binding Name}"
                                                        TextColor="{DynamicResource KineticText}"
                                                        FontSize="13"
-                                                       FontAttributes="Bold" />
+                                                       FontAttributes="Bold"
+                                                       LineBreakMode="WordWrap" />
                                                 <Label Grid.Column="1"
                                                        Text="{Binding SubtitleText}"
                                                        TextColor="{DynamicResource KineticTextSecondary}"

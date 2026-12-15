@@ -14,6 +14,8 @@ public partial class WorkoutHistoryViewModel : ObservableObject, IHasActiveWorko
     private readonly IWorkoutSessionRepository _repository;
     private readonly IThemeService? _themeService;
     private readonly Action<bool>? _themeChangedHandler;
+    private int _loadRequestId;
+    private bool _isDisposed;
 
     public ObservableCollection<MuscleGroupDistributionItem> MuscleDistribution { get; } = [];
 
@@ -72,6 +74,12 @@ public partial class WorkoutHistoryViewModel : ObservableObject, IHasActiveWorko
     [ObservableProperty]
     private bool _isLoadingAnalytics;
 
+    [ObservableProperty]
+    private bool _hasLoadError;
+
+    [ObservableProperty]
+    private string _loadErrorMessage = string.Empty;
+
     public WorkoutHistoryViewModel(
         IWorkoutSessionRepository repository,
         IActiveWorkoutTracker? activeWorkoutTracker = null,
@@ -84,17 +92,17 @@ public partial class WorkoutHistoryViewModel : ObservableObject, IHasActiveWorko
         if (_themeService != null)
         {
             _themeChangedHandler = _ => MainThread.BeginInvokeOnMainThread(NotifyThemeChanged);
-            _themeService.ThemeChanged += _themeChangedHandler;
         }
     }
 
-    public void NotifyThemeChanged()
+    public void SubscribeThemeEvents()
     {
-        NotifyPeriodSelection();
-        RequestChartsRedraw?.Invoke();
+        if (_isDisposed || _themeService == null || _themeChangedHandler == null) return;
+        _themeService.ThemeChanged -= _themeChangedHandler;
+        _themeService.ThemeChanged += _themeChangedHandler;
     }
 
-    public void Dispose()
+    public void UnsubscribeThemeEvents()
     {
         if (_themeService != null && _themeChangedHandler != null)
         {
@@ -102,10 +110,39 @@ public partial class WorkoutHistoryViewModel : ObservableObject, IHasActiveWorko
         }
     }
 
+    public void CancelPendingLoads()
+    {
+        Interlocked.Increment(ref _loadRequestId);
+    }
+
+    public void NotifyThemeChanged()
+    {
+        if (_isDisposed) return;
+        NotifyPeriodSelection();
+        RequestChartsRedraw?.Invoke();
+    }
+
+    public void Dispose()
+    {
+        if (_isDisposed) return;
+        _isDisposed = true;
+        UnsubscribeThemeEvents();
+        CancelPendingLoads();
+        RequestChartsRedraw = null;
+    }
+
     [RelayCommand]
     public async Task LoadHistoryAsync()
     {
-        await ActiveWorkoutTracker.RefreshAsync();
+        try
+        {
+            await ActiveWorkoutTracker.RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[WorkoutHistoryViewModel] ActiveWorkoutTracker refresh error: {ex}");
+        }
+
         await LoadAnalyticsAsync();
     }
 
@@ -139,12 +176,17 @@ public partial class WorkoutHistoryViewModel : ObservableObject, IHasActiveWorko
     [RelayCommand]
     public async Task LoadAnalyticsAsync()
     {
-        if (IsLoadingAnalytics) return;
+        if (_isDisposed) return;
+
+        var requestId = Interlocked.Increment(ref _loadRequestId);
         IsLoadingAnalytics = true;
+        HasLoadError = false;
+        LoadErrorMessage = string.Empty;
 
         try
         {
             var summary = await _repository.GetAnalyticsSummaryAsync(SelectedPeriod);
+            if (_isDisposed || requestId != _loadRequestId) return;
 
             TotalWorkouts = summary.TotalWorkouts;
             TotalVolumeText = summary.FormattedTotalVolume;
@@ -169,13 +211,24 @@ public partial class WorkoutHistoryViewModel : ObservableObject, IHasActiveWorko
 
             RequestChartsRedraw?.Invoke();
         }
+        catch (OperationCanceledException)
+        {
+        }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[WorkoutHistoryViewModel] LoadAnalyticsAsync error: {ex}");
+            if (requestId == _loadRequestId && !_isDisposed)
+            {
+                System.Diagnostics.Debug.WriteLine($"[WorkoutHistoryViewModel] LoadAnalyticsAsync error: {ex}");
+                HasLoadError = true;
+                LoadErrorMessage = ShellUiHelper.FormatLoadErrorMessage(ex, "Не удалось загрузить аналитику тренировок.");
+            }
         }
         finally
         {
-            IsLoadingAnalytics = false;
+            if (requestId == _loadRequestId)
+            {
+                IsLoadingAnalytics = false;
+            }
         }
     }
 }
