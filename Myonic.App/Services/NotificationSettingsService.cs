@@ -16,7 +16,7 @@ public class NotificationSettingsService : INotificationSettingsService
 
     public bool EnableUpcomingWorkoutReminders
     {
-        get => Preferences.Get(EnableUpcomingKey, true);
+        get => Preferences.Get(EnableUpcomingKey, false);
         set => Preferences.Set(EnableUpcomingKey, value);
     }
 
@@ -28,7 +28,7 @@ public class NotificationSettingsService : INotificationSettingsService
 
     public bool EnableMissedWorkoutAlerts
     {
-        get => Preferences.Get(EnableMissedKey, true);
+        get => Preferences.Get(EnableMissedKey, false);
         set => Preferences.Set(EnableMissedKey, value);
     }
 
@@ -40,7 +40,7 @@ public class NotificationSettingsService : INotificationSettingsService
 
     public bool EnableWeightReminders
     {
-        get => Preferences.Get(EnableWeightKey, true);
+        get => Preferences.Get(EnableWeightKey, false);
         set => Preferences.Set(EnableWeightKey, value);
     }
 
@@ -57,13 +57,13 @@ public class NotificationSettingsService : INotificationSettingsService
 
     public void ResetToDefaults()
     {
-        EnableUpcomingWorkoutReminders = true;
+        EnableUpcomingWorkoutReminders = false;
         UpcomingWorkoutTime = new TimeSpan(9, 0, 0);
 
-        EnableMissedWorkoutAlerts = true;
+        EnableMissedWorkoutAlerts = false;
         MissedWorkoutTime = new TimeSpan(20, 30, 0);
 
-        EnableWeightReminders = true;
+        EnableWeightReminders = false;
         WeightReminderTime = new TimeSpan(8, 0, 0);
     }
 }
