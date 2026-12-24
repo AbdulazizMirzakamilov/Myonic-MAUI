@@ -2,6 +2,7 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:vm="clr-namespace:Myonic.ViewModels"
+             xmlns:views="clr-namespace:Myonic.Views"
              x:Class="Myonic.Pages.AiInsightsPage"
              x:DataType="vm:AiInsightsViewModel"
              Title="ИИ-аналитика"
@@ -208,10 +209,7 @@
                                 FontSize="12" />
                     </Grid>
                     <BoxView HeightRequest="1" Color="{DynamicResource KineticBorderSubtle}" />
-                    <Label Text="{Binding ResultContent}"
-                           TextColor="{DynamicResource KineticText}"
-                           FontSize="13"
-                           LineBreakMode="WordWrap" />
+                    <views:MarkdownTextView Text="{Binding ResultContent}" BaseFontSize="13" />
                 </VerticalStackLayout>
             </Border>
 

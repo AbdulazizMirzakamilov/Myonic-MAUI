@@ -170,10 +170,7 @@
                             StrokeShape="RoundRectangle 10"
                             Padding="14,12">
                         <VerticalStackLayout Spacing="8">
-                            <Label Text="{Binding AiAnalysisContent}"
-                                   TextColor="{DynamicResource KineticText}"
-                                   FontSize="13"
-                                   LineBreakMode="WordWrap" />
+                            <views:MarkdownTextView Text="{Binding AiAnalysisContent}" BaseFontSize="13" />
                             <Label Text="{Binding AiModelUsed, StringFormat='Модель: {0}'}"
                                    TextColor="{DynamicResource KineticTextMuted}"
                                    FontSize="10"
