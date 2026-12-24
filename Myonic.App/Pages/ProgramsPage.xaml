@@ -170,13 +170,13 @@
 
                                         <Border Grid.Column="1"
                                                 IsVisible="{Binding IsActive}"
-                                                BackgroundColor="{DynamicResource KineticVoltBrush}"
+                                                BackgroundColor="{DynamicResource KineticVolt}"
                                                 StrokeShape="RoundRectangle 8"
-                                                Padding="7,3"
+                                                Padding="8,3"
                                                 VerticalOptions="Center">
                                             <Label Text="Основная"
                                                    TextColor="{DynamicResource KineticVoltText}"
-                                                   FontSize="10"
+                                                   FontSize="11"
                                                    FontAttributes="Bold" />
                                         </Border>
 

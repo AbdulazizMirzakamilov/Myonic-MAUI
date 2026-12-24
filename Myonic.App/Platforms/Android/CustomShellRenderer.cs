@@ -2,9 +2,8 @@
 using Android.Content;
 using Android.Content.Res;
 using Android.Graphics.Drawables;
-using Android.OS;
-using Android.Util;
 using Android.Views;
+using AndroidX.Core.View;
 using Google.Android.Material.BottomNavigation;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Platform.Compatibility;
@@ -29,6 +28,7 @@ public class CustomBottomNavViewAppearanceTracker : ShellBottomNavViewAppearance
     private BottomNavigationView? _bottomView;
     private readonly IThemeService? _themeService;
     private readonly Action<bool>? _themeChangedHandler;
+    private BottomNavInsetsListener? _insetsListener;
 
     public CustomBottomNavViewAppearanceTracker(IShellContext shellContext, ShellItem shellItem)
         : base(shellContext, shellItem)
@@ -62,22 +62,40 @@ public class CustomBottomNavViewAppearanceTracker : ShellBottomNavViewAppearance
 
         var density = bottomView.Context?.Resources?.DisplayMetrics?.Density ?? 1.0f;
 
-        // 1. Force labeled mode (all 5 icons and titles always visible simultaneously)
+        // 1. Force labeled mode (all icons and titles always visible simultaneously)
         bottomView.LabelVisibilityMode = LabelVisibilityMode.LabelVisibilityLabeled;
 
-        // 2. Custom Typography: 10.5sp ensures labels (like "ПРОФИЛЬ", "ТРЕНИНГ") NEVER truncate
+        // 2. Consistent typography across all Android OEMs and font engines
         bottomView.ItemTextAppearanceActive = Resource.Style.BottomNavTextActive;
         bottomView.ItemTextAppearanceInactive = Resource.Style.BottomNavTextInactive;
 
-        // 3. Floating Margins & Elevation
+        // 3. Explicit icon size, vertical padding, and compact active pill so icons NEVER collide with labels
+        bottomView.ItemIconSize = (int)(22 * density);
+        bottomView.ItemPaddingTop = (int)(8 * density);
+        bottomView.ItemPaddingBottom = (int)(10 * density);
+        bottomView.ItemActiveIndicatorEnabled = true;
+        bottomView.ItemActiveIndicatorWidth = (int)(52 * density);
+        bottomView.ItemActiveIndicatorHeight = (int)(32 * density);
+        bottomView.ItemActiveIndicatorMarginHorizontal = (int)(4 * density);
+
+        // 4. Zero internal padding — system navigation bar inset is applied as bottomMargin instead
+        //    so the floating dock keeps identical proportions on gesture-nav, 3-button, and edge-to-edge devices
+        bottomView.SetPadding(0, 0, 0, 0);
+        bottomView.SetMinimumHeight((int)(68 * density));
+
+        int marginH = (int)(10 * density);
+        int baseMarginB = (int)(10 * density);
+
         if (bottomView.LayoutParameters is ViewGroup.MarginLayoutParams lp)
         {
-            int marginH = (int)(10 * density);
-            int marginB = (int)(10 * density);
-            lp.SetMargins(marginH, 0, marginH, marginB);
-            lp.Height = (int)(64 * density);
+            lp.Height = ViewGroup.LayoutParams.WrapContent;
+            lp.SetMargins(marginH, 0, marginH, baseMarginB);
             bottomView.LayoutParameters = lp;
         }
+
+        _insetsListener ??= new BottomNavInsetsListener(marginH, baseMarginB);
+        ViewCompat.SetOnApplyWindowInsetsListener(bottomView, _insetsListener);
+        ViewCompat.RequestApplyInsets(bottomView);
 
         bottomView.Elevation = 14 * density;
 
@@ -85,7 +103,7 @@ public class CustomBottomNavViewAppearanceTracker : ShellBottomNavViewAppearance
         bottomView.ItemReselected -= OnBottomViewItemReselected;
         bottomView.ItemReselected += OnBottomViewItemReselected;
 
-        // 4. Apply colors according to current theme
+        // 5. Apply colors according to current theme
         bool isDark = _themeService != null
             ? _themeService.IsDark
             : (Application.Current?.RequestedTheme != AppTheme.Light);
@@ -103,11 +121,45 @@ public class CustomBottomNavViewAppearanceTracker : ShellBottomNavViewAppearance
 
             if (_bottomView != null)
             {
+                ViewCompat.SetOnApplyWindowInsetsListener(_bottomView, null);
                 _bottomView.ItemReselected -= OnBottomViewItemReselected;
                 _bottomView = null;
             }
+
+            _insetsListener = null;
         }
         base.Dispose(disposing);
+    }
+
+    private sealed class BottomNavInsetsListener(int marginH, int baseMarginB)
+        : Java.Lang.Object, IOnApplyWindowInsetsListener
+    {
+        public WindowInsetsCompat? OnApplyWindowInsets(global::Android.Views.View? v, WindowInsetsCompat? insets)
+        {
+            if (v == null || insets == null)
+                return insets;
+
+            var systemBars = insets.GetInsets(WindowInsetsCompat.Type.SystemBars());
+            int bottomInset = systemBars?.Bottom ?? 0;
+
+            // Keep dock internal padding strictly zero so Material never crushes icon + label
+            if (v.PaddingLeft != 0 || v.PaddingTop != 0 || v.PaddingRight != 0 || v.PaddingBottom != 0)
+            {
+                v.SetPadding(0, 0, 0, 0);
+            }
+
+            if (v.LayoutParameters is ViewGroup.MarginLayoutParams lp)
+            {
+                int targetBottom = baseMarginB + bottomInset;
+                if (lp.LeftMargin != marginH || lp.RightMargin != marginH || lp.BottomMargin != targetBottom)
+                {
+                    lp.SetMargins(marginH, 0, marginH, targetBottom);
+                    v.LayoutParameters = lp;
+                }
+            }
+
+            return insets;
+        }
     }
 
     private static void ApplyThemeColors(BottomNavigationView bottomView, bool isDark)
