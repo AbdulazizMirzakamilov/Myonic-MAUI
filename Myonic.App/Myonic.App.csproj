@@ -36,7 +36,7 @@
 		<ApplicationTitle>Myonic</ApplicationTitle>
 
 		<!-- App Identifier -->
-		<ApplicationId>com.companyname.myonic</ApplicationId>
+		<ApplicationId>com.myonic.app</ApplicationId>
 
 		<!-- Versions -->
 		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
@@ -55,6 +55,17 @@
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">21.0</SupportedOSPlatformVersion>
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
 		<TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+	</PropertyGroup>
+
+	<!-- Optional Android Release signing: local gitignored props file or environment variables -->
+	<Import Project="$(MSBuildProjectDirectory)\..\android-signing.local.props"
+			Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and '$(Configuration)' == 'Release' and Exists('$(MSBuildProjectDirectory)\..\android-signing.local.props')" />
+	<PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and '$(Configuration)' == 'Release' and '$(AndroidKeyStore)' == '' and '$(ANDROID_KEYSTORE_PATH)' != ''">
+		<AndroidKeyStore>true</AndroidKeyStore>
+		<AndroidSigningKeyStore>$(ANDROID_KEYSTORE_PATH)</AndroidSigningKeyStore>
+		<AndroidSigningKeyAlias>$(ANDROID_KEY_ALIAS)</AndroidSigningKeyAlias>
+		<AndroidSigningKeyPass>$(ANDROID_KEY_PASSWORD)</AndroidSigningKeyPass>
+		<AndroidSigningStorePass>$(ANDROID_STORE_PASSWORD)</AndroidSigningStorePass>
 	</PropertyGroup>
 
 	<ItemGroup>

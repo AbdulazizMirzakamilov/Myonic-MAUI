@@ -399,5 +399,14 @@ src/Core/AndroidNative/build/reports/
 # in the repo root one `git add -A` away from being committed.
 ci-scan-reconcile-*.json
 
+# Local docs and planning artifacts
+docs/
+
 # Local release build artifacts
 ReleaseBuilds/
+
+# Android release signing secrets
+*.keystore
+*.jks
+signing/
+android-signing.local.props

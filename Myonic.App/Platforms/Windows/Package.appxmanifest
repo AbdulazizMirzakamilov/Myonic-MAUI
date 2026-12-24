@@ -29,7 +29,7 @@
     <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="$targetentrypoint$">
       <uap:VisualElements
         DisplayName="Myonic"
-        Description="Myonic — дневник силовых тренировок и прогрессии"
+        Description="Myonic: дневник силовых тренировок и прогрессии"
         Square150x150Logo="appicon.png"
         Square44x44Logo="appicon.png"
         BackgroundColor="transparent">
