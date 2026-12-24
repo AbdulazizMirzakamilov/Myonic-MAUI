@@ -63,10 +63,4 @@ dotnet publish Myonic.App\Myonic.App.csproj -f net10.0-windows10.0.19041.0 -c Re
 
 ## Лицензия
 
-Проект распространяется по лицензии [PolyForm Noncommercial License 1.0.0](LICENSE) (`https://polyformproject.org/licenses/noncommercial/1.0.0`).
-
-Код можно копировать, изучать, изменять и распространять для любых некоммерческих целей при условии сохранения текста или ссылки на лицензию и строки уведомления из файла [NOTICE](NOTICE):
-
-`Required Notice: Copyright 2026 Aziz Mirzakamilov (https://github.com/AbdulazizMirzakamilov/Myonic)`
-
-Коммерческое использование без отдельного разрешения автора не допускается.
+Проект распространяется по лицензии [MIT License](LICENSE). Код можно свободно использовать, копировать, изменять и распространять, включая коммерческое использование, при условии сохранения уведомления об авторских правах и текста лицензии.
