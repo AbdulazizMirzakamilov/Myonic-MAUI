@@ -186,4 +186,7 @@ public partial class ProgressViewModel : ObservableObject, IHasActiveWorkoutTrac
 
     [RelayCommand]
     public Task QuickAddGoalAsync() => ShellUiHelper.SafeGoToAsync(nameof(GoalEditPage), gate: _navigationGate);
+
+    [RelayCommand]
+    public Task OpenAiInsightsAsync() => ShellUiHelper.SafeGoToAsync(nameof(AiInsightsPage), gate: _navigationGate);
 }

@@ -204,7 +204,13 @@ public class AiSettingsService : IAiSettingsService, IDisposable
         }
     }
 
-    public async Task<bool> IsConfiguredAsync() => !string.IsNullOrWhiteSpace(await GetApiKeyAsync());
+    public async Task<bool> IsConfiguredAsync()
+    {
+        if (!AiProviderDefaults.RequiresApiKey(Provider, GetBaseUrl()))
+            return true;
+
+        return !string.IsNullOrWhiteSpace(await GetApiKeyAsync());
+    }
 
     public IReadOnlyList<string> GetModelsForProvider(AiProviderType provider)
     {

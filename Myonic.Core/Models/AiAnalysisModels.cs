@@ -16,15 +16,41 @@ public enum AiProviderType
     Nvidia = 6,
     Kimi = 7,
     Zhipu = 8,
-    Custom = 9
+    Custom = 9,
+    Anthropic = 10,
+    OpenRouter = 11,
+    Ollama = 12,
+    LmStudio = 13
 }
 
 public static class AiProviderDefaults
 {
+    public static bool IsLocalProvider(AiProviderType provider) =>
+        provider is AiProviderType.Ollama or AiProviderType.LmStudio;
+
+    public static bool UsesCustomBaseUrl(AiProviderType provider) =>
+        provider is AiProviderType.Custom or AiProviderType.Ollama or AiProviderType.LmStudio;
+
+    public static bool RequiresApiKey(AiProviderType provider, string? baseUrl = null)
+    {
+        if (IsLocalProvider(provider)) return false;
+
+        if (provider == AiProviderType.Custom && !string.IsNullOrWhiteSpace(baseUrl) &&
+            Uri.TryCreate(baseUrl.Trim(), UriKind.Absolute, out var uri) &&
+            (uri.IsLoopback || uri.Host.Equals("10.0.2.2", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
     public static string GetDisplayName(AiProviderType provider) => provider switch
     {
         AiProviderType.Gemini => "Google Gemini",
+        AiProviderType.Anthropic => "Anthropic (Claude API)",
         AiProviderType.OpenAI => "OpenAI (ChatGPT)",
+        AiProviderType.OpenRouter => "OpenRouter (все модели по 1 ключу)",
         AiProviderType.DeepSeek => "DeepSeek",
         AiProviderType.Groq => "Groq (Fast Llama)",
         AiProviderType.Qwen => "Qwen (Alibaba DashScope)",
@@ -32,14 +58,18 @@ public static class AiProviderDefaults
         AiProviderType.Nvidia => "NVIDIA NIM",
         AiProviderType.Kimi => "Moonshot Kimi",
         AiProviderType.Zhipu => "Zhipu AI (GLM)",
-        AiProviderType.Custom => "Пользовательский (OpenAI-совместимый)",
+        AiProviderType.Ollama => "Ollama (локально, без ключа)",
+        AiProviderType.LmStudio => "LM Studio (локально, без ключа)",
+        AiProviderType.Custom => "Другой (OpenAI-совместимый URL)",
         _ => provider.ToString()
     };
 
     public static string GetDefaultBaseUrl(AiProviderType provider) => provider switch
     {
         AiProviderType.Gemini => "https://generativelanguage.googleapis.com",
+        AiProviderType.Anthropic => "https://api.anthropic.com",
         AiProviderType.OpenAI => "https://api.openai.com/v1",
+        AiProviderType.OpenRouter => "https://openrouter.ai/api/v1",
         AiProviderType.DeepSeek => "https://api.deepseek.com/v1",
         AiProviderType.Groq => "https://api.groq.com/openai/v1",
         AiProviderType.Qwen => "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
@@ -47,6 +77,8 @@ public static class AiProviderDefaults
         AiProviderType.Nvidia => "https://integrate.api.nvidia.com/v1",
         AiProviderType.Kimi => "https://api.moonshot.cn/v1",
         AiProviderType.Zhipu => "https://open.bigmodel.cn/api/paas/v4",
+        AiProviderType.Ollama => "http://localhost:11434/v1",
+        AiProviderType.LmStudio => "http://localhost:1234/v1",
         AiProviderType.Custom => "http://localhost:11434/v1",
         _ => "https://api.openai.com/v1"
     };
@@ -55,22 +87,68 @@ public static class AiProviderDefaults
     {
         AiProviderType.Gemini =>
         [
+            "gemini-4-hydrogen",
+            "gemini-4-argon",
+            "gemini-4-carbon",
+            "gemini-4-neon",
             "gemini-3.8-flash",
             "gemini-3.6-flash",
             "gemini-3.5-flash-lite",
-            "gemini-3.1-pro-preview",
-            "gemini-3-flash-preview"
+            "gemini-3.1-pro-preview"
         ],
-        AiProviderType.OpenAI => ["gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini", "o4-mini", "o3-mini"],
-        AiProviderType.DeepSeek => ["deepseek-chat", "deepseek-reasoner"],
+        AiProviderType.Anthropic =>
+        [
+            "claude-sonnet-5-6",
+            "claude-sonnet-5-5",
+            "claude-opus-5-5",
+            "claude-fable-5-2",
+            "claude-mythos-5-2",
+            "claude-haiku-5-5"
+        ],
+        AiProviderType.OpenAI =>
+        [
+            "gpt-6.2-sol",
+            "gpt-6.3-astra",
+            "gpt-6.1-terra",
+            "gpt-6-luna"
+        ],
+        AiProviderType.OpenRouter =>
+        [
+            "anthropic/claude-sonnet-5.6",
+            "anthropic/claude-opus-5.5",
+            "openai/gpt-6.3-astra",
+            "openai/gpt-6.2-sol",
+            "deepseek/deepseek-v4-pro",
+            "deepseek/deepseek-v4.1-flash",
+            "qwen/qwen4-max",
+            "moonshotai/kimi-k3.1-pro",
+            "z-ai/glm-5.3-flash",
+            "nvidia/nemotron-3-ultra:free",
+            "meta/muse-ember-1.1:free",
+            "google/gemma-4-26b-a4b-it:free"
+        ],
+        AiProviderType.DeepSeek =>
+        [
+            "deepseek-flash",
+            "deepseek-v4-pro"
+        ],
         AiProviderType.Groq => ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
-        AiProviderType.Qwen => ["qwen-plus", "qwen-turbo", "qwen-max", "qwen3-235b-a22b"],
+        AiProviderType.Qwen =>
+        [
+            "qwen3.7-plus",
+            "qwen4-max",
+            "qwen3.8-max",
+            "qwen3.8-flash",
+            "qwen3-coder-plus"
+        ],
         AiProviderType.Mistral => ["mistral-large-latest", "mistral-small-latest", "codestral-latest"],
         AiProviderType.Nvidia => ["meta/llama-3.3-70b-instruct", "deepseek-ai/deepseek-r1"],
-        AiProviderType.Kimi => ["moonshot-v1-8k", "moonshot-v1-32k", "moonshot-v1-128k"],
-        AiProviderType.Zhipu => ["glm-4-plus", "glm-4-flash", "glm-4-air"],
-        AiProviderType.Custom => ["custom-model"],
-        _ => ["gpt-4.1-mini"]
+        AiProviderType.Kimi => ["kimi-k3.1-pro", "moonshot-v1-32k", "moonshot-v1-128k"],
+        AiProviderType.Zhipu => ["glm-5.3-flash", "glm-4-plus", "glm-4-flash"],
+        AiProviderType.Ollama => ["qwen4:35b-a3b", "gemma4:26b", "gpt-oss:20b", "deepseek-r1:14b"],
+        AiProviderType.LmStudio => ["qwen4:35b-a3b", "gemma4:26b", "gpt-oss:20b", "deepseek-r1:14b"],
+        AiProviderType.Custom => ["qwen4:35b-a3b", "gemma4:26b", "gpt-oss:20b", "deepseek-r1:14b"],
+        _ => ["gpt-6-luna"]
     };
 
     public static string GetDefaultModel(AiProviderType provider)
@@ -89,7 +167,7 @@ public static class AiProviderDefaults
         {
             return clean.ToLowerInvariant() switch
             {
-                "gemini-4-argon" or "gemini-2.0-flash" or "gemini-1.5-flash" or "gemini-2.5-flash" => "gemini-3.8-flash",
+                "gemini-2.0-flash" or "gemini-1.5-flash" or "gemini-2.5-flash" => "gemini-3.8-flash",
                 "gemini-2.0-flash-lite" or "gemini-2.5-flash-lite" => "gemini-3.5-flash-lite",
                 "gemini-1.5-pro" or "gemini-2.5-pro" => "gemini-3.1-pro-preview",
                 _ => clean
@@ -128,6 +206,11 @@ public sealed class AiAnalysisResult
         GeneratedAt = DateTime.UtcNow
     };
 }
+
+public sealed record AiModelsFetchResult(
+    bool IsSuccess,
+    IReadOnlyList<string> Models,
+    string? ErrorMessage = null);
 
 public sealed class AiConnectionTestResult
 {
@@ -277,6 +360,168 @@ public static class AiPromptBuilder
         sb.AppendLine("3. **Стратегия прогрессии:** Оптимальная схема перегрузки (линейная, волновая, двойная прогрессия).");
         sb.AppendLine("4. **Вспомогательные движения:** Рекомендации по подсобным упражнениям при необходимости.");
         sb.AppendLine("Будь конкретен, опирайся на фактические цифры.");
+
+        return sb.ToString();
+    }
+
+    public static string BuildPeriodAnalysisPrompt(AnalyticsSummary summary)
+    {
+        var sb = new StringBuilder();
+        var inv = CultureInfo.InvariantCulture;
+
+        var periodName = summary.Period switch
+        {
+            AnalyticsPeriod.Days30 => "последние 30 дней",
+            AnalyticsPeriod.Days90 => "последние 90 дней",
+            AnalyticsPeriod.Days180 => "последние 180 дней",
+            AnalyticsPeriod.All => "всё время",
+            _ => $"{(int)summary.Period} дней"
+        };
+
+        sb.AppendLine("Ты — система аналитики тренировочного процесса.");
+        sb.AppendLine("Подготовь объективную сводку тренировочной нагрузки за выбранный период.");
+        sb.AppendLine("Отвечай строго на русском языке в формате структурированного Markdown.");
+        sb.AppendLine();
+        sb.AppendLine($"### Сводка за период: {periodName}");
+        sb.AppendLine($"- Тренировок: {summary.TotalWorkouts} (частота: {summary.WorkoutsPerWeek.ToString("0.0", inv)} в неделю)");
+        sb.AppendLine($"- Общий объём: {summary.TotalVolumeKg.ToString("N0", inv)} кг ({summary.FormattedTotalVolume})");
+        sb.AppendLine($"- Подходов: {summary.TotalSets}, повторений: {summary.TotalReps}");
+        sb.AppendLine($"- Базовые / изолирующие подходы: {summary.CompoundSetsCount} / {summary.IsolationSetsCount}");
+        sb.AppendLine($"- Средняя длительность: {summary.FormattedAverageDuration}");
+        sb.AppendLine($"- Новых личных рекордов (PR): {summary.PersonalRecordsCount}");
+
+        if (summary.WeeklyPoints.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("### Динамика по неделям:");
+            foreach (var w in summary.WeeklyPoints)
+            {
+                sb.AppendLine($"- {w.Label}: {w.WorkoutsCount} трен., объём {w.VolumeKg.ToString("N0", inv)} кг");
+            }
+        }
+
+        if (summary.MuscleDistribution.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("### Распределение по мышечным группам:");
+            foreach (var m in summary.MuscleDistribution)
+            {
+                sb.AppendLine($"- {m.Name}: {m.SetsCount} подх., {m.VolumeKg.ToString("N0", inv)} кг ({m.Percentage.ToString("0.0", inv)}%)");
+            }
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("### Требования к анализу:");
+        sb.AppendLine("1. **Регулярность и объём:** Оцени стабильность тренировок и тренд недельного тоннажа.");
+        sb.AppendLine("2. **Баланс нагрузки:** Соотношение базовых/изолирующих упражнений и распределение по мышечным группам (выяви перекосы).");
+        sb.AppendLine("3. **Рекомендации на следующий период:** 2–3 конкретных шага по объёму, частоте или акцентам.");
+
+        return sb.ToString();
+    }
+
+    public static string BuildOverallProgressPrompt(
+        AnalyticsSummary summary,
+        IReadOnlyList<Goal> goals,
+        IReadOnlyList<BodyMeasurement> measurements,
+        IReadOnlyList<PersonalRecordItem> records,
+        UserProfile? profile = null)
+    {
+        var sb = new StringBuilder();
+        var inv = CultureInfo.InvariantCulture;
+
+        sb.AppendLine("Ты — аналитический помощник для комплексной оценки тренировочного прогресса.");
+        sb.AppendLine("Подготовь целостное резюме по тренировкам, целям, антропометрии и личным рекордам.");
+        sb.AppendLine("Отвечай строго на русском языке в формате структурированного Markdown.");
+        sb.AppendLine();
+
+        if (profile != null && (profile.GetAge().HasValue || profile.HeightCm.HasValue))
+        {
+            sb.AppendLine("### Параметры атлета:");
+            if (profile.GetAge().HasValue) sb.AppendLine($"- Возраст: {profile.GetAge()!.Value}");
+            if (profile.HeightCm.HasValue) sb.AppendLine($"- Рост: {profile.HeightCm.Value.ToString("0.#", inv)} см");
+            sb.AppendLine();
+        }
+
+        sb.AppendLine("### Тренировки (за 90 дней):");
+        sb.AppendLine($"- Количество: {summary.TotalWorkouts} ({summary.WorkoutsPerWeek.ToString("0.0", inv)}/нед.)");
+        sb.AppendLine($"- Общий объём: {summary.FormattedTotalVolume}, подходов: {summary.TotalSets}");
+        sb.AppendLine($"- Рекордов за период: {summary.PersonalRecordsCount}");
+        sb.AppendLine();
+
+        sb.AppendLine("### Цели:");
+        if (goals.Count == 0)
+        {
+            sb.AppendLine("- Активные цели не заданы.");
+        }
+        else
+        {
+            foreach (var g in goals.Take(10))
+            {
+                var status = g.Status == GoalStatus.Achieved || g.IsTargetMet ? "Достигнута" : "В процессе";
+                sb.AppendLine($"- {g.Title}: {g.CurrentValue.ToString("0.#", inv)} / {g.TargetValue.ToString("0.#", inv)} (старт: {g.StartValue.ToString("0.#", inv)}, {status})");
+            }
+        }
+        sb.AppendLine();
+
+        sb.AppendLine("### Измерения тела (последние записи):");
+        if (measurements.Count == 0)
+        {
+            sb.AppendLine("- Замеры отсутствуют.");
+        }
+        else
+        {
+            foreach (var m in measurements.Take(6))
+            {
+                var extra = new List<string>();
+                if (m.BodyFatPercentage.HasValue) extra.Add($"жир {m.BodyFatPercentage.Value.ToString("0.#", inv)}%");
+                if (m.ChestCm.HasValue) extra.Add($"грудь {m.ChestCm.Value.ToString("0.#", inv)} см");
+                if (m.WaistCm.HasValue) extra.Add($"талия {m.WaistCm.Value.ToString("0.#", inv)} см");
+                if (m.BicepsCm.HasValue) extra.Add($"бицепс {m.BicepsCm.Value.ToString("0.#", inv)} см");
+                var suffix = extra.Count > 0 ? $", {string.Join(", ", extra)}" : string.Empty;
+                sb.AppendLine($"- {m.Date:dd.MM.yyyy}: вес {m.WeightKg.ToString("0.#", inv)} кг{suffix}");
+            }
+        }
+        sb.AppendLine();
+
+        sb.AppendLine("### Лучшие личные рекорды (топ 10):");
+        if (records.Count == 0)
+        {
+            sb.AppendLine("- Рекорды пока не зафиксированы.");
+        }
+        else
+        {
+            foreach (var r in records.Take(10))
+            {
+                sb.AppendLine($"- {r.ExerciseName}: {r.Weight.ToString("0.#", inv)} кг × {r.Reps} ({r.TypeDisplayName}, {r.AchievedAt:dd.MM.yyyy})");
+            }
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("### Требования к резюме:");
+        sb.AppendLine("1. **Общая картина прогресса:** Главные достижения и тенденции (силовые, вес тела, регулярность).");
+        sb.AppendLine("2. **Статус целей:** Какие цели близки к выполнению, а какие требуют корректировки.");
+        sb.AppendLine("3. **Зоны внимания:** Риски перегруза, плато или нехватки данных.");
+        sb.AppendLine("4. **План приоритетов:** 3 конкретных фокуса на ближайший месяц.");
+
+        return sb.ToString();
+    }
+
+    public static string BuildStructureNotePrompt(string rawNote)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("Ты — помощник для структурирования свободных тренировочных заметок.");
+        sb.AppendLine("Преобразуй заметку атлета в аккуратную, краткую и удобную запись дневника на русском языке в формате Markdown.");
+        sb.AppendLine("Не выдумывай цифры и факты, которых нет в исходном тексте. Если раздела нет в заметке — не добавляй выдумки.");
+        sb.AppendLine();
+        sb.AppendLine("### Исходная заметка:");
+        sb.AppendLine(rawNote.Trim());
+        sb.AppendLine();
+        sb.AppendLine("### Желаемая структура (выводи только релевантные пункты):");
+        sb.AppendLine("- **Самочувствие и энергия**");
+        sb.AppendLine("- **Упражнения и ощущения**");
+        sb.AppendLine("- **Техника и замечания**");
+        sb.AppendLine("- **Дискомфорт / восстановление**");
+        sb.AppendLine("- **План на следующую тренировку**");
 
         return sb.ToString();
     }

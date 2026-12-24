@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Myonic.ViewModels"
+             x:Class="Myonic.Pages.AiInsightsPage"
+             x:DataType="vm:AiInsightsViewModel"
+             Title="ИИ-аналитика"
+             BackgroundColor="{DynamicResource KineticCanvas}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="{OnIdiom Phone='16,14,16,40', Desktop='28,20,28,40'}"
+                             Spacing="16">
+
+            <!-- Header -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
+                <VerticalStackLayout Spacing="2">
+                    <Label Text="ДОПОЛНИТЕЛЬНЫЙ АНАЛИЗ (BYOK)"
+                           TextColor="{DynamicResource KineticTextMuted}"
+                           FontSize="11"
+                           FontAttributes="Bold" />
+                    <Label Text="ИИ-аналитика и заметки"
+                           TextColor="{DynamicResource KineticText}"
+                           FontSize="22"
+                           FontAttributes="Bold" />
+                    <Label Text="{Binding ProviderSummaryText}"
+                           TextColor="{DynamicResource KineticVolt}"
+                           FontSize="12"
+                           FontAttributes="Bold" />
+                </VerticalStackLayout>
+                <Button Grid.Column="1"
+                        Text="Настройки"
+                        Command="{Binding OpenSettingsCommand}"
+                        Style="{StaticResource SecondaryActionButton}"
+                        HeightRequest="38"
+                        Padding="12,0"
+                        FontSize="12"
+                        FontAttributes="Bold"
+                        VerticalOptions="Center" />
+            </Grid>
+
+            <!-- 1. Period Analysis -->
+            <Border BackgroundColor="{DynamicResource KineticSurface}"
+                    Stroke="{DynamicResource KineticBorderBrush}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 16"
+                    Padding="16">
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="АНАЛИЗ ПЕРИОДА"
+                           TextColor="{DynamicResource KineticTextMuted}"
+                           FontSize="11"
+                           FontAttributes="Bold" />
+                    <Label Text="Сводка нагрузки, частоты и баланса мышц по накопленной статистике."
+                           TextColor="{DynamicResource KineticTextSecondary}"
+                           FontSize="12"
+                           LineBreakMode="WordWrap" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
+                        <Border BackgroundColor="{DynamicResource KineticWell}"
+                                Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                StrokeThickness="1"
+                                StrokeShape="RoundRectangle 10"
+                                Padding="10,0">
+                            <Picker ItemsSource="{Binding PeriodOptions}"
+                                    SelectedIndex="{Binding SelectedPeriodIndex}"
+                                    TextColor="{DynamicResource KineticText}"
+                                    FontSize="13"
+                                    HeightRequest="42"
+                                    VerticalOptions="Center" />
+                        </Border>
+                        <Button Grid.Column="1"
+                                Text="Анализировать"
+                                Command="{Binding AnalyzePeriodCommand}"
+                                Style="{StaticResource VoltButton}"
+                                HeightRequest="42"
+                                Padding="16,0"
+                                FontSize="13"
+                                FontAttributes="Bold" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- 2. Overall Progress Analysis -->
+            <Border BackgroundColor="{DynamicResource KineticSurface}"
+                    Stroke="{DynamicResource KineticBorderBrush}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 16"
+                    Padding="16">
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="АНАЛИЗ ОБЩЕГО ПРОГРЕССА"
+                           TextColor="{DynamicResource KineticTextMuted}"
+                           FontSize="11"
+                           FontAttributes="Bold" />
+                    <Label Text="Комплексное резюме: тренировки за 90 дней, цели, замеры тела, личные рекорды и профиль."
+                           TextColor="{DynamicResource KineticTextSecondary}"
+                           FontSize="12"
+                           LineBreakMode="WordWrap" />
+                    <Button Text="Сформировать общее резюме"
+                            Command="{Binding AnalyzeOverallProgressCommand}"
+                            Style="{StaticResource SecondaryActionButton}"
+                            HeightRequest="44"
+                            FontSize="13"
+                            FontAttributes="Bold" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- 3. Structure Free-form Workout Note -->
+            <Border BackgroundColor="{DynamicResource KineticSurface}"
+                    Stroke="{DynamicResource KineticBorderBrush}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 16"
+                    Padding="16">
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="СТРУКТУРИРОВАНИЕ ЗАМЕТКИ"
+                           TextColor="{DynamicResource KineticTextMuted}"
+                           FontSize="11"
+                           FontAttributes="Bold" />
+                    <Label Text="Вставьте свободную заметку о тренировке — ИИ разложит её по пунктам без выдуманных фактов."
+                           TextColor="{DynamicResource KineticTextSecondary}"
+                           FontSize="12"
+                           LineBreakMode="WordWrap" />
+                    <Border BackgroundColor="{DynamicResource KineticWell}"
+                            Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 10"
+                            Padding="10,6">
+                        <Editor Text="{Binding RawNoteText}"
+                                Placeholder="Например: плохо спал, в жиме 90×5 тяжело, левое плечо чуть тянуло на разводке, в следующий раз скину вес..."
+                                PlaceholderColor="{DynamicResource KineticTextMuted}"
+                                TextColor="{DynamicResource KineticText}"
+                                FontSize="13"
+                                HeightRequest="96"
+                                AutoSize="TextChanges"
+                                BackgroundColor="Transparent" />
+                    </Border>
+                    <Button Text="Структурировать заметку"
+                            Command="{Binding StructureNoteCommand}"
+                            Style="{StaticResource SecondaryActionButton}"
+                            HeightRequest="44"
+                            FontSize="13"
+                            FontAttributes="Bold" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Busy Indicator -->
+            <Border IsVisible="{Binding IsBusy}"
+                    BackgroundColor="{DynamicResource KineticSurface}"
+                    Stroke="{DynamicResource KineticVoltBrush}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 14"
+                    Padding="16,12">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" VerticalOptions="Center">
+                    <ActivityIndicator IsRunning="{Binding IsBusy}"
+                                       Color="{DynamicResource KineticVolt}"
+                                       WidthRequest="24"
+                                       HeightRequest="24" />
+                    <Label Grid.Column="1"
+                           Text="{Binding BusyText}"
+                           TextColor="{DynamicResource KineticText}"
+                           FontSize="13"
+                           VerticalOptions="Center"
+                           LineBreakMode="WordWrap" />
+                    <Button Grid.Column="2"
+                            Text="Отмена"
+                            Command="{Binding CancelRequestCommand}"
+                            Style="{StaticResource SecondaryActionButton}"
+                            HeightRequest="34"
+                            Padding="10,0"
+                            FontSize="12" />
+                </Grid>
+            </Border>
+
+            <!-- Error Banner -->
+            <Border IsVisible="{Binding HasError}"
+                    BackgroundColor="{DynamicResource KineticSurface}"
+                    Stroke="{DynamicResource KineticCrimsonBrush}"
+                    StrokeThickness="1.5"
+                    StrokeShape="RoundRectangle 14"
+                    Padding="14,12">
+                <Label Text="{Binding ErrorMessage}"
+                       TextColor="{DynamicResource KineticCrimson}"
+                       FontSize="13"
+                       LineBreakMode="WordWrap" />
+            </Border>
+
+            <!-- AI Result Card -->
+            <Border IsVisible="{Binding HasResult}"
+                    BackgroundColor="{DynamicResource KineticSurface}"
+                    Stroke="{DynamicResource KineticVoltBrush}"
+                    StrokeThickness="1.5"
+                    StrokeShape="RoundRectangle 16"
+                    Padding="16">
+                <VerticalStackLayout Spacing="10">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
+                        <VerticalStackLayout Spacing="2">
+                            <Label Text="{Binding ResultTitle}"
+                                   TextColor="{DynamicResource KineticVolt}"
+                                   FontSize="14"
+                                   FontAttributes="Bold" />
+                            <Label Text="{Binding ResultModelText}"
+                                   TextColor="{DynamicResource KineticTextMuted}"
+                                   FontSize="11" />
+                        </VerticalStackLayout>
+                        <Button Grid.Column="1"
+                                Text="Копировать"
+                                Command="{Binding CopyResultCommand}"
+                                Style="{StaticResource SecondaryActionButton}"
+                                HeightRequest="34"
+                                Padding="12,0"
+                                FontSize="12" />
+                    </Grid>
+                    <BoxView HeightRequest="1" Color="{DynamicResource KineticBorderSubtle}" />
+                    <Label Text="{Binding ResultContent}"
+                           TextColor="{DynamicResource KineticText}"
+                           FontSize="13"
+                           LineBreakMode="WordWrap" />
+                </VerticalStackLayout>
+            </Border>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

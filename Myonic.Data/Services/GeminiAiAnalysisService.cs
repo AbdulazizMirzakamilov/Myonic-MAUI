@@ -14,6 +14,10 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
 {
     private readonly IAiSettingsService _settingsService;
     private readonly IWorkoutSessionRepository _sessionRepository;
+    private readonly IGoalRepository? _goalRepository;
+    private readonly IBodyMeasurementRepository? _bodyMeasurementRepository;
+    private readonly IPersonalRecordRepository? _personalRecordRepository;
+    private readonly IUserProfileRepository? _userProfileRepository;
     private readonly HttpClient _httpClient;
     private readonly bool _disposeClient;
 
@@ -27,10 +31,18 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
     public GeminiAiAnalysisService(
         IAiSettingsService settingsService,
         IWorkoutSessionRepository sessionRepository,
-        HttpClient? httpClient = null)
+        HttpClient? httpClient = null,
+        IGoalRepository? goalRepository = null,
+        IBodyMeasurementRepository? bodyMeasurementRepository = null,
+        IPersonalRecordRepository? personalRecordRepository = null,
+        IUserProfileRepository? userProfileRepository = null)
     {
         _settingsService = settingsService;
         _sessionRepository = sessionRepository;
+        _goalRepository = goalRepository;
+        _bodyMeasurementRepository = bodyMeasurementRepository;
+        _personalRecordRepository = personalRecordRepository;
+        _userProfileRepository = userProfileRepository;
 
         if (httpClient != null)
         {
@@ -71,11 +83,6 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
         string? baseUrl = null,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(apiKey))
-        {
-            return AiConnectionTestResult.Failure("API-ключ не указан. Пожалуйста, введите ваш API-ключ.");
-        }
-
         var effectiveBaseUrl = string.IsNullOrWhiteSpace(baseUrl)
             ? AiProviderDefaults.GetDefaultBaseUrl(provider)
             : baseUrl.Trim().TrimEnd('/');
@@ -83,6 +90,11 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
         if (!IsAllowedEndpointUrl(effectiveBaseUrl, out var urlError))
         {
             return AiConnectionTestResult.Failure(urlError!);
+        }
+
+        if (AiProviderDefaults.RequiresApiKey(provider, effectiveBaseUrl) && string.IsNullOrWhiteSpace(apiKey))
+        {
+            return AiConnectionTestResult.Failure("API-ключ не указан. Пожалуйста, введите ваш API-ключ (или выберите локальный Ollama / LM Studio).");
         }
 
         var model = string.IsNullOrWhiteSpace(modelName)
@@ -117,9 +129,29 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
 
                 return AiConnectionTestResult.Success($"Связь с моделью {model} успешно проверена!");
             }
+            else if (provider == AiProviderType.Anthropic)
+            {
+                var requestBody = new AnthropicMessagesRequest
+                {
+                    Model = model,
+                    MaxTokens = 30,
+                    Messages =
+                    [
+                        new AnthropicMessage { Role = "user", Content = "Ответь одним словом: Готов" }
+                    ]
+                };
+
+                var (isSuccess, text, error) = await ExecuteAnthropicCallAsync(apiKey.Trim(), effectiveBaseUrl, requestBody, cancellationToken);
+                if (!isSuccess)
+                {
+                    return AiConnectionTestResult.Failure(error ?? "Ошибка соединения с Anthropic Claude API.");
+                }
+
+                return AiConnectionTestResult.Success($"Связь с Claude ({model}) успешно проверена!");
+            }
             else
             {
-                // OpenAI-compatible Chat Completions
+                // OpenAI-compatible Chat Completions (OpenAI, OpenRouter, DeepSeek, Groq, Qwen, Ollama, LM Studio, Custom...)
                 var requestBody = new OpenAiChatRequest
                 {
                     Model = model,
@@ -131,7 +163,7 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
                     MaxTokens = 30
                 };
 
-                var (isSuccess, text, error) = await ExecuteOpenAiCompatibleCallAsync(apiKey.Trim(), effectiveBaseUrl, requestBody, cancellationToken);
+                var (isSuccess, text, error) = await ExecuteOpenAiCompatibleCallAsync(apiKey?.Trim() ?? string.Empty, effectiveBaseUrl, requestBody, cancellationToken);
                 if (!isSuccess)
                 {
                     return AiConnectionTestResult.Failure(error ?? $"Ошибка соединения с {AiProviderDefaults.GetDisplayName(provider)}.");
@@ -164,8 +196,10 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            var provider = _settingsService.Provider;
+            var baseUrl = _settingsService.GetBaseUrl();
             var apiKey = await _settingsService.GetApiKeyAsync();
-            if (string.IsNullOrWhiteSpace(apiKey))
+            if (AiProviderDefaults.RequiresApiKey(provider, baseUrl) && string.IsNullOrWhiteSpace(apiKey))
             {
                 return AiAnalysisResult.Failure("API-ключ не задан в Настройках приложения. Перейдите в Настройки и сохраните ваш API-ключ.");
             }
@@ -180,11 +214,9 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
 
             var planFact = PlanFactAnalyzer.Analyze(detail);
             var prompt = AiPromptBuilder.BuildWorkoutAnalysisPrompt(detail, planFact);
-            var provider = _settingsService.Provider;
             var model = _settingsService.GetSelectedModel();
-            var baseUrl = _settingsService.GetBaseUrl();
 
-            return await GenerateAnalysisAsync(provider, apiKey, model, baseUrl, prompt, cancellationToken);
+            return await GenerateAnalysisAsync(provider, apiKey ?? string.Empty, model, baseUrl, prompt, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -202,8 +234,10 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            var provider = _settingsService.Provider;
+            var baseUrl = _settingsService.GetBaseUrl();
             var apiKey = await _settingsService.GetApiKeyAsync();
-            if (string.IsNullOrWhiteSpace(apiKey))
+            if (AiProviderDefaults.RequiresApiKey(provider, baseUrl) && string.IsNullOrWhiteSpace(apiKey))
             {
                 return AiAnalysisResult.Failure("API-ключ не задан в Настройках приложения. Перейдите в Настройки и сохраните ваш API-ключ.");
             }
@@ -218,11 +252,9 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
 
             var filteredHistory = FilterHistoryByDays(history, days);
             var prompt = AiPromptBuilder.BuildExerciseProgressPrompt(filteredHistory, days);
-            var provider = _settingsService.Provider;
             var model = _settingsService.GetSelectedModel();
-            var baseUrl = _settingsService.GetBaseUrl();
 
-            return await GenerateAnalysisAsync(provider, apiKey, model, baseUrl, prompt, cancellationToken);
+            return await GenerateAnalysisAsync(provider, apiKey ?? string.Empty, model, baseUrl, prompt, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -231,6 +263,224 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
         catch (Exception ex)
         {
             return AiAnalysisResult.Failure($"Не удалось подготовить анализ прогресса: {SanitizeErrorMessage(ex.Message)}");
+        }
+    }
+
+    public async Task<AiAnalysisResult> AnalyzePeriodAsync(
+        AnalyticsPeriod period = AnalyticsPeriod.Days30,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var provider = _settingsService.Provider;
+            var baseUrl = _settingsService.GetBaseUrl();
+            var apiKey = await _settingsService.GetApiKeyAsync();
+            if (AiProviderDefaults.RequiresApiKey(provider, baseUrl) && string.IsNullOrWhiteSpace(apiKey))
+            {
+                return AiAnalysisResult.Failure("API-ключ не задан в Настройках приложения. Перейдите в Настройки и настройте провайдер ИИ.");
+            }
+
+            var summary = await _sessionRepository.GetAnalyticsSummaryAsync(period);
+            var prompt = AiPromptBuilder.BuildPeriodAnalysisPrompt(summary);
+            var model = _settingsService.GetSelectedModel();
+
+            return await GenerateAnalysisAsync(provider, apiKey ?? string.Empty, model, baseUrl, prompt, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return AiAnalysisResult.Failure("Анализ периода был отменён.");
+        }
+        catch (Exception ex)
+        {
+            return AiAnalysisResult.Failure($"Не удалось подготовить анализ периода: {SanitizeErrorMessage(ex.Message)}");
+        }
+    }
+
+    public async Task<AiAnalysisResult> AnalyzeOverallProgressAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var provider = _settingsService.Provider;
+            var baseUrl = _settingsService.GetBaseUrl();
+            var apiKey = await _settingsService.GetApiKeyAsync();
+            if (AiProviderDefaults.RequiresApiKey(provider, baseUrl) && string.IsNullOrWhiteSpace(apiKey))
+            {
+                return AiAnalysisResult.Failure("API-ключ не задан в Настройках приложения. Перейдите в Настройки и настройте провайдер ИИ.");
+            }
+
+            var summaryTask = _sessionRepository.GetAnalyticsSummaryAsync(AnalyticsPeriod.Days90);
+            var goalsTask = _goalRepository?.GetAllGoalsAsync() ?? Task.FromResult<IReadOnlyList<Goal>>([]);
+            var measurementsTask = _bodyMeasurementRepository != null
+                ? _bodyMeasurementRepository.GetAllAsync(10)
+                : Task.FromResult(new List<BodyMeasurement>());
+            var recordsTask = _personalRecordRepository?.GetAllAsync() ?? Task.FromResult<IReadOnlyList<PersonalRecordItem>>([]);
+            var profileTask = _userProfileRepository?.GetAsync() ?? Task.FromResult(new UserProfile());
+
+            await Task.WhenAll(summaryTask, goalsTask, measurementsTask, recordsTask, profileTask);
+
+            var prompt = AiPromptBuilder.BuildOverallProgressPrompt(
+                await summaryTask,
+                await goalsTask,
+                await measurementsTask,
+                await recordsTask,
+                await profileTask);
+
+            var model = _settingsService.GetSelectedModel();
+            return await GenerateAnalysisAsync(provider, apiKey ?? string.Empty, model, baseUrl, prompt, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return AiAnalysisResult.Failure("Анализ общего прогресса был отменён.");
+        }
+        catch (Exception ex)
+        {
+            return AiAnalysisResult.Failure($"Не удалось подготовить анализ общего прогресса: {SanitizeErrorMessage(ex.Message)}");
+        }
+    }
+
+    public async Task<AiAnalysisResult> StructureWorkoutNoteAsync(
+        string rawNote,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(rawNote))
+        {
+            return AiAnalysisResult.Failure("Введите текст заметки для структурирования.");
+        }
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var provider = _settingsService.Provider;
+            var baseUrl = _settingsService.GetBaseUrl();
+            var apiKey = await _settingsService.GetApiKeyAsync();
+            if (AiProviderDefaults.RequiresApiKey(provider, baseUrl) && string.IsNullOrWhiteSpace(apiKey))
+            {
+                return AiAnalysisResult.Failure("API-ключ не задан в Настройках приложения. Перейдите в Настройки и настройте провайдер ИИ.");
+            }
+
+            var prompt = AiPromptBuilder.BuildStructureNotePrompt(rawNote);
+            var model = _settingsService.GetSelectedModel();
+
+            return await GenerateAnalysisAsync(provider, apiKey ?? string.Empty, model, baseUrl, prompt, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return AiAnalysisResult.Failure("Структурирование заметки было отменено.");
+        }
+        catch (Exception ex)
+        {
+            return AiAnalysisResult.Failure($"Не удалось структурировать заметку: {SanitizeErrorMessage(ex.Message)}");
+        }
+    }
+
+    public async Task<AiModelsFetchResult> FetchAvailableModelsAsync(
+        AiProviderType provider,
+        string? baseUrl = null,
+        string? apiKey = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (provider is AiProviderType.Gemini or AiProviderType.Anthropic)
+        {
+            return new AiModelsFetchResult(true, AiProviderDefaults.GetDefaultModels(provider));
+        }
+
+        var effectiveBaseUrl = string.IsNullOrWhiteSpace(baseUrl)
+            ? AiProviderDefaults.GetDefaultBaseUrl(provider)
+            : baseUrl.Trim().TrimEnd('/');
+
+        if (!IsAllowedEndpointUrl(effectiveBaseUrl, out var urlError))
+        {
+            return new AiModelsFetchResult(false, AiProviderDefaults.GetDefaultModels(provider), urlError);
+        }
+
+        try
+        {
+            string endpoint;
+            bool isOllamaTags = provider == AiProviderType.Ollama;
+            if (isOllamaTags)
+            {
+                var rootUrl = effectiveBaseUrl.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
+                    ? effectiveBaseUrl[..^3]
+                    : effectiveBaseUrl;
+                endpoint = $"{rootUrl.TrimEnd('/')}/api/tags";
+            }
+            else
+            {
+                endpoint = effectiveBaseUrl.EndsWith("/models", StringComparison.OrdinalIgnoreCase)
+                    ? effectiveBaseUrl
+                    : $"{effectiveBaseUrl}/models";
+            }
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+            if (!string.IsNullOrWhiteSpace(apiKey))
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+            }
+
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return new AiModelsFetchResult(
+                    false,
+                    AiProviderDefaults.GetDefaultModels(provider),
+                    ParseApiError(response.StatusCode, body));
+            }
+
+            var models = new List<string>();
+            using var doc = JsonDocument.Parse(body);
+            if (isOllamaTags && doc.RootElement.TryGetProperty("models", out var ollamaModels) && ollamaModels.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in ollamaModels.EnumerateArray())
+                {
+                    if (item.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String)
+                    {
+                        var name = nameProp.GetString()?.Trim();
+                        if (!string.IsNullOrWhiteSpace(name) && !models.Contains(name, StringComparer.OrdinalIgnoreCase))
+                        {
+                            models.Add(name);
+                        }
+                    }
+                }
+            }
+            else if (doc.RootElement.TryGetProperty("data", out var dataModels) && dataModels.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in dataModels.EnumerateArray())
+                {
+                    if (item.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
+                    {
+                        var id = idProp.GetString()?.Trim();
+                        if (!string.IsNullOrWhiteSpace(id) && !models.Contains(id, StringComparer.OrdinalIgnoreCase))
+                        {
+                            models.Add(id);
+                        }
+                    }
+                }
+            }
+
+            if (models.Count == 0)
+            {
+                return new AiModelsFetchResult(
+                    false,
+                    AiProviderDefaults.GetDefaultModels(provider),
+                    "Сервер ответил, но список моделей пуст.");
+            }
+
+            return new AiModelsFetchResult(true, models);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new AiModelsFetchResult(false, AiProviderDefaults.GetDefaultModels(provider), "Запрос отменён.");
+        }
+        catch (Exception ex)
+        {
+            return new AiModelsFetchResult(
+                false,
+                AiProviderDefaults.GetDefaultModels(provider),
+                $"Не удалось получить список моделей: {SanitizeErrorMessage(ex.Message)}");
         }
     }
 
@@ -303,6 +553,26 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
                 };
 
                 var (isSuccess, text, error) = await ExecuteGeminiCallAsync(apiKey.Trim(), chosenModel, effectiveBaseUrl, requestBody, cancellationToken);
+                if (!isSuccess || string.IsNullOrWhiteSpace(text))
+                {
+                    return AiAnalysisResult.Failure(error ?? "Не удалось сформировать аналитическую сводку.");
+                }
+
+                return AiAnalysisResult.Success(text.Trim(), chosenModel);
+            }
+            else if (provider == AiProviderType.Anthropic)
+            {
+                var requestBody = new AnthropicMessagesRequest
+                {
+                    Model = chosenModel,
+                    MaxTokens = 2048,
+                    Messages =
+                    [
+                        new AnthropicMessage { Role = "user", Content = prompt }
+                    ]
+                };
+
+                var (isSuccess, text, error) = await ExecuteAnthropicCallAsync(apiKey.Trim(), effectiveBaseUrl, requestBody, cancellationToken);
                 if (!isSuccess || string.IsNullOrWhiteSpace(text))
                 {
                     return AiAnalysisResult.Failure(error ?? "Не удалось сформировать аналитическую сводку.");
@@ -447,7 +717,10 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
         {
             Content = new StringContent(jsonPayload, Encoding.UTF8, "application/json")
         };
-        requestMessage.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        if (!string.IsNullOrWhiteSpace(apiKey))
+        {
+            requestMessage.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        }
 
         using var response = await _httpClient.SendAsync(requestMessage, cancellationToken);
         var responseString = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -473,6 +746,58 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
         catch (JsonException ex)
         {
             return (false, null, $"Не удалось разобрать ответ модели: {ex.Message}");
+        }
+    }
+
+    private async Task<(bool IsSuccess, string? Text, string? Error)> ExecuteAnthropicCallAsync(
+        string apiKey,
+        string baseUrl,
+        AnthropicMessagesRequest requestBody,
+        CancellationToken cancellationToken)
+    {
+        var cleanBaseUrl = baseUrl.TrimEnd('/');
+        var endpoint = cleanBaseUrl.EndsWith("/v1/messages", StringComparison.OrdinalIgnoreCase)
+            ? cleanBaseUrl
+            : cleanBaseUrl.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
+                ? $"{cleanBaseUrl}/messages"
+                : $"{cleanBaseUrl}/v1/messages";
+
+        var jsonPayload = JsonSerializer.Serialize(requestBody, JsonOptions);
+        using var requestMessage = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        {
+            Content = new StringContent(jsonPayload, Encoding.UTF8, "application/json")
+        };
+        if (!string.IsNullOrWhiteSpace(apiKey))
+        {
+            requestMessage.Headers.Add("x-api-key", apiKey);
+        }
+        requestMessage.Headers.Add("anthropic-version", "2023-06-01");
+
+        using var response = await _httpClient.SendAsync(requestMessage, cancellationToken);
+        var responseString = await response.Content.ReadAsStringAsync(cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            string errorMessage = ParseApiError(response.StatusCode, responseString);
+            return (false, null, errorMessage);
+        }
+
+        try
+        {
+            var result = JsonSerializer.Deserialize<AnthropicMessagesResponse>(responseString, JsonOptions);
+            var text = result?.Content?.FirstOrDefault(c => string.Equals(c.Type, "text", StringComparison.OrdinalIgnoreCase))?.Text
+                ?? result?.Content?.FirstOrDefault()?.Text;
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return (false, null, "Получен пустой ответ от Anthropic Claude API.");
+            }
+
+            return (true, text, null);
+        }
+        catch (JsonException ex)
+        {
+            return (false, null, $"Не удалось разобрать ответ Anthropic API: {ex.Message}");
         }
     }
 
@@ -591,6 +916,42 @@ public class GeminiAiAnalysisService : IAiAnalysisService, IDisposable
     {
         [JsonPropertyName("message")]
         public OpenAiChatMessage? Message { get; set; }
+    }
+
+    private sealed class AnthropicMessagesRequest
+    {
+        [JsonPropertyName("model")]
+        public string Model { get; set; } = string.Empty;
+
+        [JsonPropertyName("max_tokens")]
+        public int MaxTokens { get; set; } = 2048;
+
+        [JsonPropertyName("messages")]
+        public List<AnthropicMessage> Messages { get; set; } = [];
+    }
+
+    private sealed class AnthropicMessage
+    {
+        [JsonPropertyName("role")]
+        public string Role { get; set; } = "user";
+
+        [JsonPropertyName("content")]
+        public string Content { get; set; } = string.Empty;
+    }
+
+    private sealed class AnthropicMessagesResponse
+    {
+        [JsonPropertyName("content")]
+        public List<AnthropicContentBlock>? Content { get; set; }
+    }
+
+    private sealed class AnthropicContentBlock
+    {
+        [JsonPropertyName("type")]
+        public string Type { get; set; } = "text";
+
+        [JsonPropertyName("text")]
+        public string? Text { get; set; }
     }
     #endregion
 }

@@ -126,6 +126,9 @@ public partial class SettingsViewModel : ObservableObject, IHasActiveWorkoutTrac
     private bool _isCustomBaseUrl;
 
     [ObservableProperty]
+    private string _apiKeyLabelText = "API-ключ:";
+
+    [ObservableProperty]
     private bool _isApiKeyVisible;
 
     public bool IsApiKeyObfuscated => !IsApiKeyVisible;
@@ -133,6 +136,9 @@ public partial class SettingsViewModel : ObservableObject, IHasActiveWorkoutTrac
 
     [ObservableProperty]
     private bool _isTestingConnection;
+
+    [ObservableProperty]
+    private bool _isFetchingModels;
 
     [ObservableProperty]
     private string? _connectionTestMessage;
@@ -148,7 +154,10 @@ public partial class SettingsViewModel : ObservableObject, IHasActiveWorkoutTrac
         if (value >= 0 && value < Enum.GetValues<AiProviderType>().Length)
         {
             var provider = (AiProviderType)value;
-            IsCustomBaseUrl = provider == AiProviderType.Custom;
+            IsCustomBaseUrl = AiProviderDefaults.UsesCustomBaseUrl(provider);
+            ApiKeyLabelText = AiProviderDefaults.IsLocalProvider(provider)
+                ? "API-ключ (необязателен для локального сервера):"
+                : "API-ключ:";
             BaseUrl = AiProviderDefaults.GetDefaultBaseUrl(provider);
 
             UpdateModelsForProvider(provider);
@@ -346,6 +355,51 @@ public partial class SettingsViewModel : ObservableObject, IHasActiveWorkoutTrac
     }
 
     [RelayCommand]
+    public async Task RefreshModelsAsync()
+    {
+        if (IsFetchingModels) return;
+
+        IsFetchingModels = true;
+        try
+        {
+            var provider = (AiProviderType)SelectedProviderIndex;
+            var result = await _aiAnalysisService.FetchAvailableModelsAsync(provider, BaseUrl, GeminiApiKey);
+            AvailableModels.Clear();
+            foreach (var m in result.Models)
+            {
+                AvailableModels.Add(m);
+            }
+
+            if (result.IsSuccess && result.Models.Count > 0)
+            {
+                if (!result.Models.Contains(SelectedModel))
+                {
+                    SelectedModel = result.Models[0];
+                }
+                IsConnectionTestSuccess = true;
+                ConnectionTestMessage = $"Загружено моделей с сервера: {result.Models.Count}";
+                HasConnectionTestResult = true;
+            }
+            else if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            {
+                IsConnectionTestSuccess = false;
+                ConnectionTestMessage = $"{result.ErrorMessage}\nПоказаны стандартные пресеты.";
+                HasConnectionTestResult = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            IsConnectionTestSuccess = false;
+            ConnectionTestMessage = $"Ошибка получения моделей: {ex.Message}";
+            HasConnectionTestResult = true;
+        }
+        finally
+        {
+            IsFetchingModels = false;
+        }
+    }
+
+    [RelayCommand]
     public void ToggleApiKeyVisibility()
     {
         IsApiKeyVisible = !IsApiKeyVisible;
@@ -364,11 +418,14 @@ public partial class SettingsViewModel : ObservableObject, IHasActiveWorkoutTrac
                 _aiSettingsService.SaveSelectedModel(SelectedModel);
                 _aiSettingsService.SaveBaseUrl(BaseUrl);
 
-                await ShellUiHelper.SafeDisplayAlertAsync(
-                    "Настройки ИИ сохранены",
-                    string.IsNullOrWhiteSpace(GeminiApiKey)
+                var requiresKey = AiProviderDefaults.RequiresApiKey(provider, BaseUrl);
+                var message = !requiresKey
+                    ? $"Локальный провайдер {AiProviderDefaults.GetDisplayName(provider)}, модель ({SelectedModel}) и адрес ({BaseUrl}) сохранены."
+                    : string.IsNullOrWhiteSpace(GeminiApiKey)
                         ? "API-ключ удалён. Модуль ИИ-аналитики отключён."
-                        : $"Провайдер {AiProviderDefaults.GetDisplayName(provider)}, модель ({SelectedModel}) и ключ сохранены.");
+                        : $"Провайдер {AiProviderDefaults.GetDisplayName(provider)}, модель ({SelectedModel}) и ключ сохранены.";
+
+                await ShellUiHelper.SafeDisplayAlertAsync("Настройки ИИ сохранены", message);
             }
             catch (Exception ex)
             {

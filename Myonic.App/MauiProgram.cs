@@ -117,7 +117,17 @@ namespace Myonic
             builder.Services.AddSingleton<Myonic.Services.IActiveWorkoutTracker, Myonic.Services.ActiveWorkoutTracker>();
             builder.Services.AddSingleton<Myonic.Core.Services.IDataBackupService, Myonic.Data.Services.DataBackupService>();
             builder.Services.AddSingleton<Myonic.Core.Services.IAiSettingsService, Myonic.Services.AiSettingsService>();
-            builder.Services.AddSingleton<Myonic.Core.Services.IAiAnalysisService, Myonic.Data.Services.GeminiAiAnalysisService>();
+            builder.Services.AddSingleton<Myonic.Core.Services.IAiAnalysisService>(sp =>
+                new Myonic.Data.Services.GeminiAiAnalysisService(
+                    sp.GetRequiredService<Myonic.Core.Services.IAiSettingsService>(),
+                    sp.GetRequiredService<IWorkoutSessionRepository>(),
+                    httpClient: null,
+                    goalRepository: sp.GetService<IGoalRepository>(),
+                    bodyMeasurementRepository: sp.GetService<IBodyMeasurementRepository>(),
+                    personalRecordRepository: sp.GetService<IPersonalRecordRepository>(),
+                    userProfileRepository: sp.GetService<IUserProfileRepository>()));
+            builder.Services.AddTransient<AiInsightsViewModel>();
+            builder.Services.AddTransient<AiInsightsPage>();
             builder.Services.AddSingleton<Myonic.Core.Services.INotificationScheduler, Myonic.Core.Services.NotificationScheduler>();
             builder.Services.AddSingleton<Myonic.Core.Services.INotificationSettingsService, Myonic.Services.NotificationSettingsService>();
             builder.Services.AddSingleton<Myonic.Core.Services.INotificationService, Myonic.Services.NotificationService>();

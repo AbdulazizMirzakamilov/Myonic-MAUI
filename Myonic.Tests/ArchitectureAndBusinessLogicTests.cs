@@ -265,14 +265,15 @@ public class ArchitectureAndBusinessLogicTests : IAsyncLifetime
     {
         var geminiModels = AiProviderDefaults.GetDefaultModels(AiProviderType.Gemini);
 
-        Assert.DoesNotContain("gemini-4-argon", geminiModels);
+        Assert.Contains("gemini-4-hydrogen", geminiModels);
+        Assert.Contains("gemini-4-argon", geminiModels);
         Assert.DoesNotContain("gemini-1.5-flash", geminiModels);
         Assert.DoesNotContain("gemini-1.5-pro", geminiModels);
         Assert.DoesNotContain("gemini-2.0-flash", geminiModels);
         Assert.Contains("gemini-3.8-flash", geminiModels);
 
-        Assert.Equal("gemini-3.8-flash", AiProviderDefaults.GetDefaultModel(AiProviderType.Gemini));
-        Assert.Equal("gemini-3.8-flash", AiProviderDefaults.NormalizeModel(AiProviderType.Gemini, "gemini-4-argon"));
+        Assert.Equal("gemini-4-hydrogen", AiProviderDefaults.GetDefaultModel(AiProviderType.Gemini));
+        Assert.Equal("gemini-4-argon", AiProviderDefaults.NormalizeModel(AiProviderType.Gemini, "gemini-4-argon"));
         Assert.Equal("gemini-3.8-flash", AiProviderDefaults.NormalizeModel(AiProviderType.Gemini, "gemini-1.5-flash"));
         Assert.Equal("gemini-3.1-pro-preview", AiProviderDefaults.NormalizeModel(AiProviderType.Gemini, "gemini-2.5-pro"));
         Assert.Equal("gemini-3.5-flash-lite", AiProviderDefaults.NormalizeModel(AiProviderType.Gemini, "gemini-2.5-flash-lite"));
