@@ -213,25 +213,6 @@ public partial class SettingsViewModel : ObservableObject, IHasActiveWorkoutTrac
     [ObservableProperty]
     private TimeSpan _weightReminderTime;
 
-    [ObservableProperty]
-    private bool _isTestingNotification;
-
-    public bool IsNotTestingNotification => !IsTestingNotification;
-
-    [ObservableProperty]
-    private string? _testNotificationMessage;
-
-    [ObservableProperty]
-    private bool _hasTestNotificationResult;
-
-    [ObservableProperty]
-    private bool _isTestNotificationSuccess;
-
-    partial void OnIsTestingNotificationChanged(bool value)
-    {
-        OnPropertyChanged(nameof(IsNotTestingNotification));
-    }
-
     partial void OnEnableUpcomingWorkoutRemindersChanged(bool value)
     {
         _notificationSettingsService.EnableUpcomingWorkoutReminders = value;
@@ -268,50 +249,6 @@ public partial class SettingsViewModel : ObservableObject, IHasActiveWorkoutTrac
         SyncNotificationsSafelyAsync().SafeFireAndForget(context: "SettingsViewModel.WeightTime");
     }
 
-    [RelayCommand]
-    public async Task SendTestNotificationAsync()
-    {
-        if (IsTestingNotification) return;
-
-        IsTestingNotification = true;
-        HasTestNotificationResult = false;
-        TestNotificationMessage = "Отправка тестового уведомления...";
-
-        try
-        {
-            var granted = await _notificationService.RequestPermissionsAsync();
-            if (!granted)
-            {
-                IsTestNotificationSuccess = false;
-                TestNotificationMessage = "Разрешение на отправку уведомлений отклонено в системе";
-                HasTestNotificationResult = true;
-                return;
-            }
-
-            await _notificationService.ShowNotificationAsync(
-                NotificationIds.TestNotificationId,
-                "Тестовое уведомление Myonic",
-                "Система локальных уведомлений работает штатно! Все напоминания настроены.",
-                NotificationCategory.General);
-
-            IsTestNotificationSuccess = true;
-            TestNotificationMessage = "Тестовое уведомление успешно отправлено!";
-            HasTestNotificationResult = true;
-
-            await _notificationService.SyncScheduledRemindersAsync();
-        }
-        catch (Exception ex)
-        {
-            IsTestNotificationSuccess = false;
-            TestNotificationMessage = $"Ошибка отправки: {ex.Message}";
-            HasTestNotificationResult = true;
-        }
-        finally
-        {
-            IsTestingNotification = false;
-        }
-    }
-
     [ObservableProperty]
     private string _databaseSizeText = "Определение...";
 
@@ -319,7 +256,7 @@ public partial class SettingsViewModel : ObservableObject, IHasActiveWorkoutTrac
     private string _databasePathText = string.Empty;
 
     [ObservableProperty]
-    private string _appVersionText = "1.0 (MVP)";
+    private string _appVersionText = "1.0";
 
     [ObservableProperty]
     private bool _hasBackups;

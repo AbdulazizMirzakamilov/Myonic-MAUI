@@ -320,63 +320,13 @@
                             </Border>
                         </Grid>
 
-                        <BoxView HeightRequest="1" Color="{DynamicResource KineticBorderSubtle}" />
-
-                        <!-- Test Notification Button -->
-                        <VerticalStackLayout Padding="0,14,0,10" Spacing="10">
-                            <Button Text="Отправить тестовое уведомление"
-                                    Command="{Binding SendTestNotificationCommand}"
-                                    IsEnabled="{Binding IsNotTestingNotification}"
-                                    BackgroundColor="{DynamicResource KineticWell}"
-                                    TextColor="{DynamicResource KineticVolt}"
-                                    BorderColor="{DynamicResource KineticBorder}"
-                                    BorderWidth="1"
-                                    CornerRadius="12"
-                                    FontSize="13"
-                                    FontAttributes="Bold"
-                                    HeightRequest="44" />
-
-                            <!-- Status message -->
-                            <Border IsVisible="{Binding HasTestNotificationResult}"
-                                    StrokeShape="RoundRectangle 8"
-                                    Padding="10,8"
-                                    StrokeThickness="1">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#E8FAF8, Dark=#0B3B31}" />
-                                        <Setter Property="Stroke" Value="{DynamicResource KineticEmeraldBrush}" />
-                                        <Style.Triggers>
-                                            <DataTrigger TargetType="Border" Binding="{Binding IsTestNotificationSuccess}" Value="False">
-                                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#FDECEC, Dark=#3B181A}" />
-                                                <Setter Property="Stroke" Value="{DynamicResource KineticCrimsonBrush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                                <Label Text="{Binding TestNotificationMessage}"
-                                       FontSize="12"
-                                       HorizontalTextAlignment="Center">
-                                    <Label.Style>
-                                        <Style TargetType="Label">
-                                            <Setter Property="TextColor" Value="{DynamicResource KineticEmerald}" />
-                                            <Style.Triggers>
-                                                <DataTrigger TargetType="Label" Binding="{Binding IsTestNotificationSuccess}" Value="False">
-                                                    <Setter Property="TextColor" Value="{DynamicResource KineticCrimson}" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Label.Style>
-                                </Label>
-                            </Border>
-                        </VerticalStackLayout>
-
                     </VerticalStackLayout>
                 </Border>
             </VerticalStackLayout>
 
             <!-- 3. AI ANALYTICS MODULE -->
             <VerticalStackLayout Spacing="8">
-                <Label Text="МОДУЛЬ ИИ-АНАЛИТИКИ (AI LAYER)"
+                <Label Text="ИИ-АНАЛИТИКА"
                        TextColor="{DynamicResource KineticTextMuted}"
                        FontSize="11"
                        FontAttributes="Bold"
@@ -394,7 +344,7 @@
                                    TextColor="{DynamicResource KineticText}"
                                    FontSize="15"
                                    FontAttributes="Bold" />
-                            <Label Text="Универсальный BYOK: поддерживаются Google Gemini, Anthropic Claude, OpenAI, OpenRouter, DeepSeek, Groq, Qwen, Mistral, NVIDIA, Kimi, Zhipu, локальные Ollama / LM Studio и любой OpenAI-совместимый адрес."
+                            <Label Text="Поддерживаются Google Gemini, Anthropic Claude, OpenAI, OpenRouter, DeepSeek, Groq, Qwen, Mistral, NVIDIA, Kimi, Zhipu, локальные Ollama / LM Studio и любой OpenAI-совместимый адрес."
                                    TextColor="{DynamicResource KineticTextSecondary}"
                                    FontSize="12"
                                    LineBreakMode="WordWrap" />
@@ -557,7 +507,7 @@
                                    LineBreakMode="WordWrap" />
                         </Border>
 
-                        <Label Text="Ключ и параметры сохраняются локально и идут напрямую выбранному сервису. Для Ollama/LM Studio ключ не нужен. CLI-агенты (Claude Code, Cursor Agent, Gemini CLI) не имеют прямого REST API — для них используйте API-ключ провайдера, OpenRouter или локальный сервер."
+                        <Label Text="Ключ и параметры сохраняются локально на устройстве. Для Ollama и LM Studio ключ не нужен."
                                TextColor="{DynamicResource KineticTextMuted}"
                                FontSize="11"
                                LineBreakMode="WordWrap" />

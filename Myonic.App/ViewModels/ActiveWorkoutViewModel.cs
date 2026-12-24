@@ -435,7 +435,7 @@ public partial class ActiveWorkoutViewModel : ObservableObject, IQueryAttributab
 
             var advance = await ShellUiHelper.SafeDisplayConfirmAsync(
                 "Неделя цикла завершена",
-                $"Переключить «{prompt.ProgramName}» на «{prompt.NextWeekLabel}»?\n(Если был застой или хотите повторить неделю — нажмите «Оставить».)",
+                $"Переключить «{prompt.ProgramName}» на «{prompt.NextWeekLabel}»?\nЕсли хотите повторить текущую неделю, нажмите «Оставить».",
                 "Переключить",
                 "Оставить");
 

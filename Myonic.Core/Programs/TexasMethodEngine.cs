@@ -287,7 +287,7 @@ public static class TexasMethodEngine
             double peakBench = options.PeakBench5PmOverride ?? (options.Bench5Pm + 17.5);
             double peakDeadlift = options.PeakDeadlift5PmOverride ?? (options.Deadlift5Pm + 17.5);
 
-            // Пикирование — Неделя 1 (тройки)
+            // Пикирование: Неделя 1 (тройки)
             double p1SqD3 = Math.Max(Step, RoundWeight(peakSquat + 2.5));
             double p1BpD3 = Math.Max(Step, RoundWeight(peakBench + 2.5));
             double p1DlD3 = Math.Max(Step, RoundWeight(peakDeadlift + 2.5));
@@ -306,7 +306,7 @@ public static class TexasMethodEngine
                 Day1: new TexasWorkoutDayPlan(
                     TexasDayType.Day1Volume,
                     DayOfWeek.Monday,
-                    "День 1: Объём — тройки (Понедельник)",
+                    "День 1: Объём, тройки (Понедельник)",
                     "День 1: Объём",
                     [
                         MainSquat("p1_sq_d1", 3, 3, p1SqD1, null, null, null, restSeconds: 240),
@@ -329,7 +329,7 @@ public static class TexasMethodEngine
                 Day3: new TexasWorkoutDayPlan(
                     TexasDayType.Day3Intensity,
                     DayOfWeek.Friday,
-                    "День 3: Интенсивность — тройки (Пятница)",
+                    "День 3: Интенсивность, тройки (Пятница)",
                     "День 3: Интенсивность",
                     [
                         MainSquat("p1_sq_d3", 2, 3, p1SqD3, 9.0, "≤ RPE 9.0", "Без отказа", restSeconds: 300),
@@ -338,7 +338,7 @@ public static class TexasMethodEngine
                         AuxCorePlan("p1_aux_core_d3", auxCore, 3, 9, 12, 9.0, "RPE 9.0")
                     ])));
 
-            // Пикирование — Неделя 2 (двойки, синглы, отсечение подсобки)
+            // Пикирование: Неделя 2 (двойки, синглы, отсечение подсобки)
             double p2SqD3 = Math.Max(Step, RoundWeight(peakSquat + 5.0));
             double p2BpD3 = Math.Max(Step, RoundWeight(peakBench + 5.0));
             double p2DlD3 = Math.Max(Step, RoundWeight(peakDeadlift + 5.0));
@@ -357,7 +357,7 @@ public static class TexasMethodEngine
                 Day1: new TexasWorkoutDayPlan(
                     TexasDayType.Day1Volume,
                     DayOfWeek.Monday,
-                    "День 1: Объём — двойки (Понедельник)",
+                    "День 1: Объём, двойки (Понедельник)",
                     "День 1: Объём",
                     [
                         MainSquat("p2_sq_d1", 3, 2, p2SqD1, null, null, null, restSeconds: 240),
@@ -384,7 +384,7 @@ public static class TexasMethodEngine
                         MainDeadlift("p2_dl_d3", 3, 1, p2DlD3, 9.0, "≤ RPE 9.0", "Тяжёлые синглы без отказа", restSeconds: 300)
                     ])));
 
-            // Пикирование — Неделя 3 (подводка и тест 1ПМ)
+            // Пикирование: Неделя 3 (подводка и тест 1ПМ)
             double p3SqD1 = Math.Max(Step, RoundWeight(peakSquat + 7.5));
             double p3BpD1 = Math.Max(Step, RoundWeight(peakBench + 7.5));
             double p3DlD1 = Math.Max(Step, RoundWeight(peakDeadlift + 7.5));
@@ -422,7 +422,7 @@ public static class TexasMethodEngine
                 Day3: new TexasWorkoutDayPlan(
                     TexasDayType.Day3Intensity,
                     DayOfWeek.Friday,
-                    "День 3: Финал — тест 1ПМ (Пятница)",
+                    "День 3: Финал, тест 1ПМ (Пятница)",
                     "День 3: Тест 1ПМ",
                     [
                         MainSquat("p3_sq_d3", 3, 1, null, 10.0, "Макс", "ТЕСТ 1ПМ: 1–3 попытки на максимум", restSeconds: 360),

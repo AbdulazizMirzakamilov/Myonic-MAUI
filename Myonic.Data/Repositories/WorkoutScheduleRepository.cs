@@ -251,7 +251,7 @@ public sealed class WorkoutScheduleRepository : IWorkoutScheduleRepository
             return activeDates;
         }
 
-        // Только если действительно есть недостающие дни — входим в _writeLock, догенерируем и возвращаем даты за 1 транзакцию
+        // Только если действительно есть недостающие дни, входим в _writeLock, догенерируем и возвращаем даты за 1 транзакцию
         return await _database.WriteAsync(conn =>
         {
             var toInsert = ComputeMissingSchedules(conn, start, end);

@@ -22,7 +22,7 @@
                        TextColor="{DynamicResource KineticText}"
                        FontSize="22"
                        FontAttributes="Bold" />
-                <Label Text="Укажите фактические 5ПМ и подсобку. Создастся одна программа с полным циклом — недели переключаются внутри неё без дублей."
+                <Label Text="Укажите фактические 5ПМ и подсобку. Все недели цикла доступны внутри программы."
                        TextColor="{DynamicResource KineticTextSecondary}"
                        FontSize="13"
                        LineBreakMode="WordWrap" />

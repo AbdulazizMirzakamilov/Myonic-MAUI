@@ -15,7 +15,7 @@
             <!-- Header -->
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
                 <VerticalStackLayout Spacing="2">
-                    <Label Text="ДОПОЛНИТЕЛЬНЫЙ АНАЛИЗ (BYOK)"
+                    <Label Text="АНАЛИТИКА"
                            TextColor="{DynamicResource KineticTextMuted}"
                            FontSize="11"
                            FontAttributes="Bold" />
@@ -114,7 +114,7 @@
                            TextColor="{DynamicResource KineticTextMuted}"
                            FontSize="11"
                            FontAttributes="Bold" />
-                    <Label Text="Вставьте свободную заметку о тренировке — ИИ разложит её по пунктам без выдуманных фактов."
+                    <Label Text="Вставьте заметку о тренировке, и ИИ разложит её по пунктам."
                            TextColor="{DynamicResource KineticTextSecondary}"
                            FontSize="12"
                            LineBreakMode="WordWrap" />

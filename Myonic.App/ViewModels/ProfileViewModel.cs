@@ -263,7 +263,7 @@ public partial class ProfileViewModel : ObservableObject, IHasActiveWorkoutTrack
         return _navigationGate.TryRunAsync(() => ShellUiHelper.SafeDisplayAlertAsync(
             "О приложении Myonic",
             "Myonic – трекер силовых тренировок и прогрессии нагрузок.\n\n" +
-            "• Версия: 1.0 (MVP)\n" +
+            "• Версия: 1.0\n" +
             "• Платформа: .NET 10 MAUI\n" +
             "• База данных: SQLite-net\n" +
             "• Дизайн-система: Kinetic Obsidian\n" +

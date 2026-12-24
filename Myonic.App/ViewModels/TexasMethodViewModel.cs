@@ -243,8 +243,8 @@ public partial class TexasMethodViewModel : ObservableObject, IQueryAttributable
 
                 var title = isUpdatingExisting ? "План цикла обновлён" : "Программа создана";
                 var msg = isUpdatingExisting
-                    ? $"«Техасский метод» обновлён и установлен на «{selectedWeek.DisplayLabel}».\nПереключать недели можно прямо в карточке программы."
-                    : $"Создана единая программа «Техасский метод» ({_generatedWeeks.Count} нед., старт: «{selectedWeek.DisplayLabel}»).\nВеса следующих недель будут переключаться внутри этой же программы без дублей.";
+                    ? $"«Техасский метод» обновлён ({selectedWeek.DisplayLabel})."
+                    : $"Программа «Техасский метод» создана ({_generatedWeeks.Count} нед., старт: {selectedWeek.DisplayLabel}).";
 
                 await ShellUiHelper.SafeDisplayAlertAsync(title, msg);
                 await ShellUiHelper.SafeGoToAsync("..", gate: _navigationGate);

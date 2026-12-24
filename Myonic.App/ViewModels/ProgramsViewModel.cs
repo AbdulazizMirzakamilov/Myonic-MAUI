@@ -321,7 +321,7 @@ public partial class ProgramsViewModel : ObservableObject, IHasActiveWorkoutTrac
 
         var scheduleSummary = scheduledDays.Count > 0
             ? $"Дни по расписанию: {string.Join(", ", WeekdayHelper.OrderedWeekDays.Where(scheduledDays.Contains).Select(d => WeekdayHelper.ToShortText(d)))}"
-            : "Гибкий график — дни недели не назначены";
+            : "Гибкий график (дни недели не назначены)";
 
         var workoutCards = new List<WorkoutDayCardItem>(overview.Workouts.Count);
         foreach (var w in overview.Workouts)

@@ -64,7 +64,7 @@ public class NotificationScheduler : INotificationScheduler
                 items.Add(new NotificationItem(
                     NotificationIds.MissedWorkoutId,
                     "Пропущена тренировка",
-                    $"Сегодня была запланирована тренировка «{workout.WorkoutName}». Если ещё есть время — проведи занятие или перенеси его в календаре.",
+                    $"Сегодня была запланирована тренировка «{workout.WorkoutName}». Если ещё есть время, проведи занятие или перенеси его в календаре.",
                     NotificationCategory.MissedWorkout,
                     missedWorkoutTime));
             }

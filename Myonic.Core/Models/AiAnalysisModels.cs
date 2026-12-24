@@ -237,8 +237,8 @@ public static class AiPromptBuilder
         var sb = new StringBuilder();
         var inv = CultureInfo.InvariantCulture;
 
-        sb.AppendLine("Ты — система аналитики и сводки силовых тренировок.");
-        sb.AppendLine("Твоя задача — подготовить структурированную, объективную сводку и разбор завершённой тренировки атлета.");
+        sb.AppendLine("Ты - система аналитики и сводки силовых тренировок.");
+        sb.AppendLine("Твоя задача: подготовить структурированную, объективную сводку и разбор завершённой тренировки атлета.");
         sb.AppendLine("Отвечай строго на русском языке, используя структурированный Markdown (заголовки ##, маркеры, жирный шрифт).");
         sb.AppendLine();
         sb.AppendLine("### Данные тренировки:");
@@ -313,8 +313,8 @@ public static class AiPromptBuilder
         var sb = new StringBuilder();
         var inv = CultureInfo.InvariantCulture;
 
-        sb.AppendLine("Ты — система аналитики прогресса в силовых упражнениях.");
-        sb.AppendLine("Твоя задача — проанализировать динамику показателей атлета в конкретном упражнении и подготовить объективную сводку.");
+        sb.AppendLine("Ты - система аналитики прогресса в силовых упражнениях.");
+        sb.AppendLine("Твоя задача: проанализировать динамику показателей атлета в конкретном упражнении и подготовить объективную сводку.");
         sb.AppendLine("Отвечай строго на русском языке, используя структурированный Markdown.");
         sb.AppendLine();
         sb.AppendLine($"### Упражнение: {history.ExerciseName}");
@@ -378,7 +378,7 @@ public static class AiPromptBuilder
             _ => $"{(int)summary.Period} дней"
         };
 
-        sb.AppendLine("Ты — система аналитики тренировочного процесса.");
+        sb.AppendLine("Ты - система аналитики тренировочного процесса.");
         sb.AppendLine("Подготовь объективную сводку тренировочной нагрузки за выбранный период.");
         sb.AppendLine("Отвечай строго на русском языке в формате структурированного Markdown.");
         sb.AppendLine();
@@ -429,7 +429,7 @@ public static class AiPromptBuilder
         var sb = new StringBuilder();
         var inv = CultureInfo.InvariantCulture;
 
-        sb.AppendLine("Ты — аналитический помощник для комплексной оценки тренировочного прогресса.");
+        sb.AppendLine("Ты - аналитический помощник для комплексной оценки тренировочного прогресса.");
         sb.AppendLine("Подготовь целостное резюме по тренировкам, целям, антропометрии и личным рекордам.");
         sb.AppendLine("Отвечай строго на русском языке в формате структурированного Markdown.");
         sb.AppendLine();
@@ -509,9 +509,9 @@ public static class AiPromptBuilder
     public static string BuildStructureNotePrompt(string rawNote)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Ты — помощник для структурирования свободных тренировочных заметок.");
+        sb.AppendLine("Ты - помощник для структурирования свободных тренировочных заметок.");
         sb.AppendLine("Преобразуй заметку атлета в аккуратную, краткую и удобную запись дневника на русском языке в формате Markdown.");
-        sb.AppendLine("Не выдумывай цифры и факты, которых нет в исходном тексте. Если раздела нет в заметке — не добавляй выдумки.");
+        sb.AppendLine("Не выдумывай цифры и факты, которых нет в исходном тексте. Если раздела нет в заметке, не добавляй выдумки.");
         sb.AppendLine();
         sb.AppendLine("### Исходная заметка:");
         sb.AppendLine(rawNote.Trim());

@@ -74,7 +74,7 @@ public partial class WorkoutEditViewModel : ObservableObject, IQueryAttributable
 
     [ObservableProperty] private string _title = "Тренировочный день";
     [ObservableProperty] private string _name = string.Empty;
-    [ObservableProperty] private string _dayScheduleSummaryText = "Свободный график — не привязана к дню недели";
+    [ObservableProperty] private string _dayScheduleSummaryText = "Свободный график (день недели не назначен)";
     [ObservableProperty] private string _exercisesSummaryText = "Пока без упражнений";
     [ObservableProperty] private bool _isExisting;
 
@@ -146,7 +146,7 @@ public partial class WorkoutEditViewModel : ObservableObject, IQueryAttributable
 
         DayScheduleSummaryText = day.HasValue
             ? $"По расписанию: {WeekdayHelper.ToSchedulePhrase(day).ToLowerInvariant()}"
-            : "Свободный график — не привязана к дню недели";
+            : "Свободный график (день недели не назначен)";
     }
 
     public async Task LoadExercisesAsync()
