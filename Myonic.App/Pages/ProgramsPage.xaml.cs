@@ -26,6 +26,63 @@ public partial class ProgramsPage : ContentPage
         }
     }
 
+    private void OnProgramHeaderTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is VisualElement { BindingContext: ProgramCardItem program })
+        {
+            _viewModel.ToggleProgramExpandedCommand.Execute(program);
+        }
+    }
+
+    private async void OnSetActiveProgramClicked(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (sender is VisualElement { BindingContext: ProgramCardItem program })
+            {
+                await _viewModel.SetActiveProgramCommand.ExecuteAsync(program);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ProgramsPage] OnSetActiveProgramClicked error: {ex}");
+        }
+    }
+
+    private async void OnCycleWeekSelectedIndexChanged(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (sender is Picker picker &&
+                picker.BindingContext is ProgramCardItem program &&
+                !program.SuppressWeekChangeEvent &&
+                picker.SelectedIndex >= 0 &&
+                picker.SelectedIndex + 1 != program.CurrentWeekIndex)
+            {
+                await _viewModel.SelectCycleWeekAsync(program, picker.SelectedIndex);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ProgramsPage] OnCycleWeekSelectedIndexChanged error: {ex}");
+        }
+    }
+
+    private async void OnCyclePlanClicked(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (sender is VisualElement { BindingContext: ProgramCardItem program })
+            {
+                await _viewModel.OpenCyclePlanCommand.ExecuteAsync(program);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ProgramsPage] OnCyclePlanClicked error: {ex}");
+        }
+    }
+
     private async void OnEditProgramClicked(object? sender, EventArgs e)
     {
         try

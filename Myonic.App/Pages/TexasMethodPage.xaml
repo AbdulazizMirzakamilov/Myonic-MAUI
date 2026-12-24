@@ -1,0 +1,366 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Myonic.ViewModels"
+             xmlns:prog="clr-namespace:Myonic.Core.Programs;assembly=Myonic.Core"
+             x:Class="Myonic.Pages.TexasMethodPage"
+             x:DataType="vm:TexasMethodViewModel"
+             Title="Техасский Метод"
+             BackgroundColor="{DynamicResource KineticCanvas}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="{OnIdiom Phone='16,14,16,40', Desktop='28,20,28,40'}"
+                             Spacing="16">
+
+            <!-- Header Card -->
+            <VerticalStackLayout Spacing="4">
+                <Label Text="ГОТОВАЯ ПРОГРАММА"
+                       TextColor="{DynamicResource KineticTextMuted}"
+                       FontSize="11"
+                       FontAttributes="Bold" />
+                <Label Text="Техасский Метод (12 недель)"
+                       TextColor="{DynamicResource KineticText}"
+                       FontSize="22"
+                       FontAttributes="Bold" />
+                <Label Text="Укажите фактические 5ПМ и подсобку. Создастся одна программа с полным циклом — недели переключаются внутри неё без дублей."
+                       TextColor="{DynamicResource KineticTextSecondary}"
+                       FontSize="13"
+                       LineBreakMode="WordWrap" />
+            </VerticalStackLayout>
+
+            <!-- 5RM Inputs Card -->
+            <Border BackgroundColor="{DynamicResource KineticSurface}"
+                    Stroke="{DynamicResource KineticBorderBrush}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 16"
+                    Padding="16">
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="БАЗОВЫЕ 5ПМ (КГ)"
+                           TextColor="{DynamicResource KineticTextMuted}"
+                           FontSize="11"
+                           FontAttributes="Bold" />
+
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Присед"
+                                   TextColor="{DynamicResource KineticTextSecondary}"
+                                   FontSize="12" />
+                            <Border BackgroundColor="{DynamicResource KineticWell}"
+                                    Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 10"
+                                    Padding="8,0">
+                                <Entry Text="{Binding Squat5PmText}"
+                                       Placeholder="120"
+                                       PlaceholderColor="{DynamicResource KineticTextMuted}"
+                                       TextColor="{DynamicResource KineticText}"
+                                       FontSize="16"
+                                       FontAttributes="Bold"
+                                       Keyboard="Numeric"
+                                       HorizontalTextAlignment="Center"
+                                       BackgroundColor="Transparent" />
+                            </Border>
+                        </VerticalStackLayout>
+
+                        <VerticalStackLayout Grid.Column="1" Spacing="4">
+                            <Label Text="Жим лёжа"
+                                   TextColor="{DynamicResource KineticTextSecondary}"
+                                   FontSize="12" />
+                            <Border BackgroundColor="{DynamicResource KineticWell}"
+                                    Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 10"
+                                    Padding="8,0">
+                                <Entry Text="{Binding Bench5PmText}"
+                                       Placeholder="90"
+                                       PlaceholderColor="{DynamicResource KineticTextMuted}"
+                                       TextColor="{DynamicResource KineticText}"
+                                       FontSize="16"
+                                       FontAttributes="Bold"
+                                       Keyboard="Numeric"
+                                       HorizontalTextAlignment="Center"
+                                       BackgroundColor="Transparent" />
+                            </Border>
+                        </VerticalStackLayout>
+
+                        <VerticalStackLayout Grid.Column="2" Spacing="4">
+                            <Label Text="Становая"
+                                   TextColor="{DynamicResource KineticTextSecondary}"
+                                   FontSize="12" />
+                            <Border BackgroundColor="{DynamicResource KineticWell}"
+                                    Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 10"
+                                    Padding="8,0">
+                                <Entry Text="{Binding Deadlift5PmText}"
+                                       Placeholder="140"
+                                       PlaceholderColor="{DynamicResource KineticTextMuted}"
+                                       TextColor="{DynamicResource KineticText}"
+                                       FontSize="16"
+                                       FontAttributes="Bold"
+                                       Keyboard="Numeric"
+                                       HorizontalTextAlignment="Center"
+                                       BackgroundColor="Transparent" />
+                            </Border>
+                        </VerticalStackLayout>
+                    </Grid>
+
+                    <Label Text="{Binding ValidationErrorText}"
+                           IsVisible="{Binding HasValidationError}"
+                           TextColor="{DynamicResource KineticCrimson}"
+                           FontSize="12"
+                           LineBreakMode="WordWrap" />
+
+                    <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center" Margin="0,4,0,0">
+                        <VerticalStackLayout Spacing="1" VerticalOptions="Center">
+                            <Label Text="Блок пикирования (3 нед.)"
+                                   TextColor="{DynamicResource KineticText}"
+                                   FontSize="13"
+                                   FontAttributes="Bold" />
+                            <Label Text="Подводка на тройки, двойки, синглы и тест 1ПМ"
+                                   TextColor="{DynamicResource KineticTextMuted}"
+                                   FontSize="11" />
+                        </VerticalStackLayout>
+                        <Switch Grid.Column="1"
+                                IsToggled="{Binding IncludePeakingBlock}"
+                                OnColor="{DynamicResource KineticVolt}"
+                                ThumbColor="{DynamicResource KineticText}" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Collapsible Accessory Selectors Card -->
+            <Border BackgroundColor="{DynamicResource KineticSurface}"
+                    Stroke="{DynamicResource KineticBorderBrush}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 16"
+                    Padding="16">
+                <VerticalStackLayout Spacing="12">
+                    <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding ToggleAccessoryCommand}" />
+                        </Grid.GestureRecognizers>
+                        <Label Text="ПОДСОБНЫЕ УПРАЖНЕНИЯ (5 СЛОТОВ)"
+                               TextColor="{DynamicResource KineticTextMuted}"
+                               FontSize="11"
+                               FontAttributes="Bold"
+                               VerticalOptions="Center" />
+                        <Label Grid.Column="1"
+                               Text="Настроить"
+                               TextColor="{DynamicResource KineticVolt}"
+                               FontSize="12"
+                               FontAttributes="Bold"
+                               VerticalOptions="Center" />
+                    </Grid>
+
+                    <VerticalStackLayout IsVisible="{Binding IsAccessoryExpanded}" Spacing="10">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Задняя поверхность бедра / спина (День 1)"
+                                   TextColor="{DynamicResource KineticTextSecondary}"
+                                   FontSize="12" />
+                            <Border BackgroundColor="{DynamicResource KineticWell}"
+                                    Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 10"
+                                    Padding="8,0">
+                                <Picker ItemsSource="{Binding AuxPullOptions}"
+                                        SelectedItem="{Binding SelectedAuxPull}"
+                                        TextColor="{DynamicResource KineticText}"
+                                        BackgroundColor="Transparent" />
+                            </Border>
+                        </VerticalStackLayout>
+
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Руки (День 1)"
+                                   TextColor="{DynamicResource KineticTextSecondary}"
+                                   FontSize="12" />
+                            <Border BackgroundColor="{DynamicResource KineticWell}"
+                                    Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 10"
+                                    Padding="10,0">
+                                <Entry Text="{Binding AuxArmsText}"
+                                       TextColor="{DynamicResource KineticText}"
+                                       FontSize="14"
+                                       BackgroundColor="Transparent" />
+                            </Border>
+                        </VerticalStackLayout>
+
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Широчайшие / верх спины (День 2)"
+                                   TextColor="{DynamicResource KineticTextSecondary}"
+                                   FontSize="12" />
+                            <Border BackgroundColor="{DynamicResource KineticWell}"
+                                    Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 10"
+                                    Padding="8,0">
+                                <Picker ItemsSource="{Binding AuxBackOptions}"
+                                        SelectedItem="{Binding SelectedAuxBack}"
+                                        TextColor="{DynamicResource KineticText}"
+                                        BackgroundColor="Transparent" />
+                            </Border>
+                        </VerticalStackLayout>
+
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Вертикальный жим (День 2)"
+                                   TextColor="{DynamicResource KineticTextSecondary}"
+                                   FontSize="12" />
+                            <Border BackgroundColor="{DynamicResource KineticWell}"
+                                    Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 10"
+                                    Padding="8,0">
+                                <Picker ItemsSource="{Binding AuxVertPressOptions}"
+                                        SelectedItem="{Binding SelectedAuxVertPress}"
+                                        TextColor="{DynamicResource KineticText}"
+                                        BackgroundColor="Transparent" />
+                            </Border>
+                        </VerticalStackLayout>
+
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Кор / пресс (День 1 и День 3)"
+                                   TextColor="{DynamicResource KineticTextSecondary}"
+                                   FontSize="12" />
+                            <Border BackgroundColor="{DynamicResource KineticWell}"
+                                    Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 10"
+                                    Padding="8,0">
+                                <Picker ItemsSource="{Binding AuxCoreOptions}"
+                                        SelectedItem="{Binding SelectedAuxCore}"
+                                        TextColor="{DynamicResource KineticText}"
+                                        BackgroundColor="Transparent" />
+                            </Border>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Week Selector & Live Plan Preview -->
+            <Border BackgroundColor="{DynamicResource KineticSurface}"
+                    Stroke="{DynamicResource KineticBorderBrush}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 16"
+                    Padding="16">
+                <VerticalStackLayout Spacing="12">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
+                        <Label Text="ПРЕДПРОСМОТР ЦИКЛА"
+                               TextColor="{DynamicResource KineticTextMuted}"
+                               FontSize="11"
+                               FontAttributes="Bold"
+                               VerticalOptions="Center" />
+                        <Border Grid.Column="1"
+                                IsVisible="{Binding IsCreatingNew}"
+                                BackgroundColor="{DynamicResource KineticWell}"
+                                Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                StrokeThickness="1"
+                                StrokeShape="RoundRectangle 10"
+                                Padding="10,6">
+                            <Label Text="Старт: Неделя 1"
+                                   TextColor="{DynamicResource KineticVolt}"
+                                   FontSize="12"
+                                   FontAttributes="Bold" />
+                        </Border>
+                        <Border Grid.Column="1"
+                                IsVisible="{Binding IsEditingExisting}"
+                                BackgroundColor="{DynamicResource KineticWell}"
+                                Stroke="{DynamicResource KineticVoltBrush}"
+                                StrokeThickness="1"
+                                StrokeShape="RoundRectangle 10"
+                                Padding="8,0">
+                            <Picker ItemsSource="{Binding WeekLabels}"
+                                    SelectedIndex="{Binding SelectedWeekIndex}"
+                                    TextColor="{DynamicResource KineticVolt}"
+                                    FontAttributes="Bold"
+                                    BackgroundColor="Transparent"
+                                    WidthRequest="150" />
+                        </Border>
+                    </Grid>
+
+                    <Label Text="{Binding SelectedPhaseText}"
+                           TextColor="{DynamicResource KineticVolt}"
+                           FontSize="13"
+                           FontAttributes="Bold"
+                           LineBreakMode="WordWrap" />
+
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding SelectedWeekDays}" Spacing="10">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TexasDayPreviewItem">
+                                <Border BackgroundColor="{DynamicResource KineticWell}"
+                                        Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                        StrokeThickness="1"
+                                        StrokeShape="RoundRectangle 12"
+                                        Padding="12,10">
+                                    <VerticalStackLayout Spacing="6">
+                                        <Label Text="{Binding Title}"
+                                               TextColor="{DynamicResource KineticText}"
+                                               FontSize="14"
+                                               FontAttributes="Bold" />
+                                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Exercises}" Spacing="4">
+                                            <BindableLayout.ItemTemplate>
+                                                <DataTemplate x:DataType="prog:TexasExercisePlan">
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                        <Label Text="{Binding Name}"
+                                                               TextColor="{DynamicResource KineticTextSecondary}"
+                                                               FontSize="12"
+                                                               LineBreakMode="TailTruncation" />
+                                                        <Label Grid.Column="1"
+                                                               Text="{Binding SummaryDisplay}"
+                                                               TextColor="{DynamicResource KineticText}"
+                                                               FontSize="12"
+                                                               FontAttributes="Bold" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </BindableLayout.ItemTemplate>
+                                        </VerticalStackLayout>
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Collapsible Plateau Protocol Card -->
+            <Border BackgroundColor="{DynamicResource KineticSurface}"
+                    Stroke="{DynamicResource KineticBorderBrush}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 16"
+                    Padding="16">
+                <VerticalStackLayout Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding TogglePlateauCommand}" />
+                        </Grid.GestureRecognizers>
+                        <Label Text="ПРОТОКОЛ ВЫХОДА ИЗ ПЛАТО"
+                               TextColor="{DynamicResource KineticTextMuted}"
+                               FontSize="11"
+                               FontAttributes="Bold"
+                               VerticalOptions="Center" />
+                        <Label Grid.Column="1"
+                               Text="Показать"
+                               TextColor="{DynamicResource KineticVolt}"
+                               FontSize="12"
+                               FontAttributes="Bold"
+                               VerticalOptions="Center" />
+                    </Grid>
+                    <Label Text="{Binding PlateauProtocolText}"
+                           IsVisible="{Binding IsPlateauExpanded}"
+                           TextColor="{DynamicResource KineticTextSecondary}"
+                           FontSize="12"
+                           LineBreakMode="WordWrap" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Primary CTA -->
+            <Button Text="{Binding AddButtonText}"
+                    Command="{Binding CreateProgramCommand}"
+                    Style="{StaticResource VoltButton}"
+                    HeightRequest="50"
+                    FontSize="15"
+                    FontAttributes="Bold" />
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

@@ -24,7 +24,7 @@ public sealed class TrainingProgramRepository : ITrainingProgramRepository
         {
             var items = await db.QueryAsync<ProgramSummary>(
                 """
-                SELECT p.Id, p.Name, p.Description,
+                SELECT p.Id, p.Name, p.Description, p.IsActive,
                        (SELECT COUNT(*) FROM ProgramWorkout w WHERE w.ProgramId = p.Id) AS WorkoutCount
                 FROM TrainingProgram p
                 WHERE p.IsArchived = 0
@@ -152,6 +152,7 @@ public sealed class TrainingProgramRepository : ITrainingProgramRepository
                 Id = program.Id,
                 Name = program.Name,
                 Description = program.Description,
+                IsActive = program.IsActive,
                 Workouts = workoutOverviews
             });
         }
@@ -188,6 +189,22 @@ public sealed class TrainingProgramRepository : ITrainingProgramRepository
         {
             // Тренировки и расписание удалятся каскадом, история сохранится
             conn.Execute("DELETE FROM TrainingProgram WHERE Id = ?", id);
+        });
+    }
+
+    public Task SetActiveProgramAsync(int programId)
+    {
+        return _database.WriteAsync(conn =>
+        {
+            var target = conn.Find<TrainingProgram>(programId)
+                ?? throw new InvalidOperationException($"Программа с ID {programId} не найдена.");
+            if (target.IsArchived)
+            {
+                throw new InvalidOperationException("Нельзя сделать архивную программу основной.");
+            }
+
+            conn.Execute("UPDATE TrainingProgram SET IsActive = 0");
+            conn.Execute("UPDATE TrainingProgram SET IsActive = 1 WHERE Id = ?", programId);
         });
     }
 

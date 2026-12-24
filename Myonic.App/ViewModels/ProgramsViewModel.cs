@@ -1,9 +1,13 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Myonic.Core.Async;
 using Myonic.Core.Formatting;
+using Myonic.Core.Models;
+using Myonic.Core.Programs;
 using Myonic.Core.Repositories;
+using Myonic.Core.Services;
 using Myonic.Pages;
 using Myonic.Services;
 
@@ -30,7 +34,7 @@ public sealed class WorkoutDayCardItem
     public string MoreExercisesText { get; init; } = string.Empty;
 }
 
-public sealed class ProgramCardItem
+public partial class ProgramCardItem : ObservableObject
 {
     public int Id { get; init; }
     public string Name { get; init; } = string.Empty;
@@ -38,6 +42,28 @@ public sealed class ProgramCardItem
     public bool HasDescription => !string.IsNullOrWhiteSpace(Description);
     public string StatsText { get; init; } = string.Empty;
     public string ScheduleSummaryText { get; init; } = string.Empty;
+
+    public bool IsActive { get; init; }
+    public bool IsNotActive => !IsActive;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ExpandGlyph))]
+    private bool _isExpanded;
+
+    public string ExpandGlyph => IsExpanded ? "⌄" : "›";
+
+    // Cycle metadata (e.g., Texas Method)
+    public bool IsCyclic { get; init; }
+    public int CurrentWeekIndex { get; init; }
+    public int TotalWeeks { get; init; }
+    public string CycleBadgeText { get; init; } = string.Empty;
+    public IReadOnlyList<string> CycleWeekLabels { get; init; } = [];
+
+    [ObservableProperty]
+    private int _selectedCycleWeekIndex;
+
+    public bool SuppressWeekChangeEvent { get; set; }
+
     public ProgramScheduleDayItem WeekDay0 { get; init; } = new() { ShortName = "Пн" };
     public ProgramScheduleDayItem WeekDay1 { get; init; } = new() { ShortName = "Вт" };
     public ProgramScheduleDayItem WeekDay2 { get; init; } = new() { ShortName = "Ср" };
@@ -58,7 +84,10 @@ public partial class ProgramsViewModel : ObservableObject, IHasActiveWorkoutTrac
     private readonly ITrainingProgramRepository _repository;
     private readonly IWorkoutSessionRepository _sessionRepository;
     private readonly IExerciseRepository? _exerciseRepository;
+    private readonly IProgramCycleRepository? _cycleRepository;
+    private readonly ITexasMethodProgramBuilder? _texasMethodBuilder;
     private readonly AsyncExecutionGate _navigationGate = new();
+    private readonly AsyncExecutionGate _cycleActionGate = new();
     private bool _isStartingWorkout;
 
     [ObservableProperty]
@@ -85,11 +114,15 @@ public partial class ProgramsViewModel : ObservableObject, IHasActiveWorkoutTrac
         ITrainingProgramRepository repository,
         IWorkoutSessionRepository sessionRepository,
         IActiveWorkoutTracker? activeWorkoutTracker = null,
-        IExerciseRepository? exerciseRepository = null)
+        IExerciseRepository? exerciseRepository = null,
+        IProgramCycleRepository? cycleRepository = null,
+        ITexasMethodProgramBuilder? texasMethodBuilder = null)
     {
         _repository = repository;
         _sessionRepository = sessionRepository;
         _exerciseRepository = exerciseRepository;
+        _cycleRepository = cycleRepository;
+        _texasMethodBuilder = texasMethodBuilder;
         ActiveWorkoutTracker = activeWorkoutTracker ?? new ActiveWorkoutTracker(sessionRepository);
     }
 
@@ -108,21 +141,28 @@ public partial class ProgramsViewModel : ObservableObject, IHasActiveWorkoutTrac
             var overviewsTask = _repository.GetAllProgramOverviewsAsync();
             var exercisesTask = _exerciseRepository != null
                 ? _exerciseRepository.GetAllAsync()
-                : Task.FromResult<IReadOnlyList<Myonic.Core.Models.Exercise>>([]);
+                : Task.FromResult<IReadOnlyList<Exercise>>([]);
+            var cyclesTask = _cycleRepository != null
+                ? _cycleRepository.GetAllByProgramIdAsync()
+                : Task.FromResult<IReadOnlyDictionary<int, ProgramCycle>>(new Dictionary<int, ProgramCycle>());
 
-            await Task.WhenAll(overviewsTask, exercisesTask);
+            await Task.WhenAll(overviewsTask, exercisesTask, cyclesTask);
 
             var overviews = await overviewsTask;
             var exercises = await exercisesTask;
+            var cycles = await cyclesTask;
 
             ExercisesCountText = _exerciseRepository != null
                 ? $"{exercises.Count} упр. ›"
                 : "Открыть ›";
 
             Programs.Clear();
-            foreach (var overview in overviews)
+            // Основная программа первой, остальные по алфавиту; все свёрнуты по умолчанию
+            foreach (var overview in overviews.OrderByDescending(o => o.IsActive))
             {
-                Programs.Add(BuildProgramCard(overview));
+                cycles.TryGetValue(overview.Id, out var cycle);
+                var card = BuildProgramCard(overview, cycle);
+                Programs.Add(card);
             }
 
             HasPrograms = Programs.Count > 0;
@@ -141,10 +181,130 @@ public partial class ProgramsViewModel : ObservableObject, IHasActiveWorkoutTrac
     }
 
     [RelayCommand]
+    private void ToggleProgramExpanded(ProgramCardItem? program)
+    {
+        if (program is null) return;
+        program.IsExpanded = !program.IsExpanded;
+    }
+
+    [RelayCommand]
+    private Task SetActiveProgramAsync(ProgramCardItem? program)
+    {
+        if (program is null || program.IsActive) return Task.CompletedTask;
+
+        return _cycleActionGate.TryRunAsync(async () =>
+        {
+            try
+            {
+                await _repository.SetActiveProgramAsync(program.Id);
+                WeakReferenceMessenger.Default.Send(
+                    new DataChangedMessage(DataChangeKind.Programs | DataChangeKind.Schedule));
+
+                await LoadAsync();
+                var reloaded = Programs.FirstOrDefault(p => p.Id == program.Id);
+                if (reloaded != null)
+                {
+                    reloaded.IsExpanded = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ProgramsViewModel] SetActiveProgramAsync error: {ex}");
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось выбрать основную программу: {ex.Message}");
+            }
+        });
+    }
+
+    [RelayCommand]
     private Task OpenExercisesAsync() =>
         ShellUiHelper.SafeGoToAsync(nameof(ExercisesPage), gate: _navigationGate, context: "ProgramsViewModel.OpenExercises");
 
-    private static ProgramCardItem BuildProgramCard(ProgramDetailOverview overview)
+    [RelayCommand]
+    private Task OpenTexasMethodAsync() =>
+        ShellUiHelper.SafeGoToAsync(nameof(TexasMethodPage), gate: _navigationGate, context: "ProgramsViewModel.OpenTexasMethod");
+
+    [RelayCommand]
+    private Task OpenCyclePlanAsync(ProgramCardItem? program)
+    {
+        if (program is null) return Task.CompletedTask;
+        return ShellUiHelper.SafeGoToAsync(
+            $"{nameof(TexasMethodPage)}?programId={program.Id}",
+            gate: _navigationGate,
+            context: "ProgramsViewModel.OpenCyclePlan");
+    }
+
+    public Task SelectCycleWeekAsync(ProgramCardItem program, int zeroBasedWeekIndex)
+    {
+        if (_texasMethodBuilder == null || !program.IsCyclic) return Task.CompletedTask;
+        if (zeroBasedWeekIndex < 0 || zeroBasedWeekIndex >= program.CycleWeekLabels.Count) return Task.CompletedTask;
+
+        var targetWeek = zeroBasedWeekIndex + 1;
+        if (targetWeek == program.CurrentWeekIndex) return Task.CompletedTask;
+
+        return _cycleActionGate.TryRunAsync(async () =>
+        {
+            try
+            {
+                var updatedWeek = await _texasMethodBuilder.SetCycleWeekAsync(program.Id, targetWeek);
+                WeakReferenceMessenger.Default.Send(
+                    new DataChangedMessage(DataChangeKind.Programs | DataChangeKind.Schedule));
+
+                await LoadAsync();
+
+                var reloaded = Programs.FirstOrDefault(p => p.Id == program.Id);
+                if (reloaded != null)
+                {
+                    reloaded.IsExpanded = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ProgramsViewModel] SelectCycleWeekAsync error: {ex}");
+                program.SuppressWeekChangeEvent = true;
+                try
+                {
+                    program.SelectedCycleWeekIndex = Math.Clamp(program.CurrentWeekIndex - 1, 0, Math.Max(0, program.CycleWeekLabels.Count - 1));
+                }
+                finally
+                {
+                    program.SuppressWeekChangeEvent = false;
+                }
+                await ShellUiHelper.SafeDisplayAlertAsync("Ошибка", $"Не удалось переключить неделю: {ex.Message}");
+            }
+        });
+    }
+
+    private static List<string> BuildCycleWeekLabels(ProgramCycle? cycle)
+    {
+        if (cycle == null || cycle.TotalWeeks <= 0) return [];
+
+        var labels = new List<string>(cycle.TotalWeeks);
+        for (int i = 1; i <= cycle.TotalWeeks; i++)
+        {
+            if (cycle.CycleType == ProgramCycle.TexasMethodType && i > TexasMethodEngine.MainCycleWeeks)
+            {
+                labels.Add($"Пикирование {i - TexasMethodEngine.MainCycleWeeks}");
+            }
+            else
+            {
+                labels.Add($"Неделя {i}");
+            }
+        }
+        return labels;
+    }
+
+    private static string FormatCycleBadge(ProgramCycle? cycle)
+    {
+        if (cycle == null) return string.Empty;
+        if (cycle.CycleType == ProgramCycle.TexasMethodType && cycle.CurrentWeekIndex > TexasMethodEngine.MainCycleWeeks)
+        {
+            var peakNum = cycle.CurrentWeekIndex - TexasMethodEngine.MainCycleWeeks;
+            return $"Пик {peakNum}/{TexasMethodEngine.PeakingWeeks}";
+        }
+        return $"Нед. {cycle.CurrentWeekIndex}/{cycle.TotalWeeks}";
+    }
+
+    private static ProgramCardItem BuildProgramCard(ProgramDetailOverview overview, ProgramCycle? cycle)
     {
         var description = string.IsNullOrWhiteSpace(overview.Description)
             ? null
@@ -195,13 +355,26 @@ public partial class ProgramsViewModel : ObservableObject, IHasActiveWorkoutTrac
             });
         }
 
-        return new ProgramCardItem
+        var weekLabels = BuildCycleWeekLabels(cycle);
+        var selectedIdx = cycle != null && weekLabels.Count > 0
+            ? Math.Clamp(cycle.CurrentWeekIndex - 1, 0, weekLabels.Count - 1)
+            : 0;
+
+        var card = new ProgramCardItem
         {
             Id = overview.Id,
             Name = overview.Name,
             Description = description,
             StatsText = statsText,
             ScheduleSummaryText = scheduleSummary,
+            IsActive = overview.IsActive,
+            IsExpanded = false,
+            IsCyclic = cycle != null,
+            CurrentWeekIndex = cycle?.CurrentWeekIndex ?? 0,
+            TotalWeeks = cycle?.TotalWeeks ?? 0,
+            CycleBadgeText = FormatCycleBadge(cycle),
+            CycleWeekLabels = weekLabels,
+            SuppressWeekChangeEvent = true,
             WeekDay0 = new ProgramScheduleDayItem { ShortName = "Пн", HasWorkout = scheduledDays.Contains(DayOfWeek.Monday) },
             WeekDay1 = new ProgramScheduleDayItem { ShortName = "Вт", HasWorkout = scheduledDays.Contains(DayOfWeek.Tuesday) },
             WeekDay2 = new ProgramScheduleDayItem { ShortName = "Ср", HasWorkout = scheduledDays.Contains(DayOfWeek.Wednesday) },
@@ -211,6 +384,9 @@ public partial class ProgramsViewModel : ObservableObject, IHasActiveWorkoutTrac
             WeekDay6 = new ProgramScheduleDayItem { ShortName = "Вс", HasWorkout = scheduledDays.Contains(DayOfWeek.Sunday) },
             Workouts = workoutCards
         };
+        card.SelectedCycleWeekIndex = selectedIdx;
+        card.SuppressWeekChangeEvent = false;
+        return card;
     }
 
     [RelayCommand]

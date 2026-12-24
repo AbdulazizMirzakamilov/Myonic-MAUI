@@ -422,6 +422,34 @@ public partial class ActiveWorkoutViewModel : ObservableObject, IQueryAttributab
         }
     }
 
+    private async Task TryPromptAdvanceCycleAsync(int finishedSessionId)
+    {
+        try
+        {
+            var cycleRepo = _serviceProvider.GetService<IProgramCycleRepository>();
+            var texasBuilder = _serviceProvider.GetService<Myonic.Core.Services.ITexasMethodProgramBuilder>();
+            if (cycleRepo == null || texasBuilder == null) return;
+
+            var prompt = await cycleRepo.GetCyclePromptAfterSessionAsync(finishedSessionId);
+            if (prompt == null) return;
+
+            var advance = await ShellUiHelper.SafeDisplayConfirmAsync(
+                "Неделя цикла завершена",
+                $"Переключить «{prompt.ProgramName}» на «{prompt.NextWeekLabel}»?\n(Если был застой или хотите повторить неделю — нажмите «Оставить».)",
+                "Переключить",
+                "Оставить");
+
+            if (!advance) return;
+
+            await texasBuilder.SetCycleWeekAsync(prompt.ProgramId, prompt.NextWeekIndex);
+            WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.Programs | DataChangeKind.Schedule));
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ActiveWorkoutViewModel] TryPromptAdvanceCycleAsync error: {ex}");
+        }
+    }
+
     [RelayCommand]
     public async Task FinishSessionAsync()
     {
@@ -446,6 +474,8 @@ public partial class ActiveWorkoutViewModel : ObservableObject, IQueryAttributab
             _activeWorkoutTracker.NotifySessionFinished();
             WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.Workouts | DataChangeKind.Schedule));
             _hapticService.TriggerSuccess();
+
+            await TryPromptAdvanceCycleAsync(finishedSessionId);
 
             if (Shell.Current.Navigation.NavigationStack.Count > 1)
             {

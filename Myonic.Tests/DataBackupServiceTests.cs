@@ -570,7 +570,7 @@ public class DataBackupServiceTests : IAsyncLifetime
                 conn.Execute($"PRAGMA user_version = {mig.Version}");
             });
         }
-        await v5Conn.InsertAsync(new TrainingProgram { Name = "Из старого бэкапа v5" });
+        await v5Conn.ExecuteAsync("INSERT INTO TrainingProgram (Name, IsArchived) VALUES (?, 0)", "Из старого бэкапа v5");
         await v5Conn.CloseAsync();
 
         var restored = await _service.RestoreSqliteBackupAsync(v5Path);

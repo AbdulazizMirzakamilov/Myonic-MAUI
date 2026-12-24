@@ -7,6 +7,7 @@ public class ProgramSummary
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
+    public bool IsActive { get; set; }
     public int WorkoutCount { get; set; }
 }
 
@@ -45,6 +46,7 @@ public class ProgramDetailOverview
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
+    public bool IsActive { get; set; }
     public IReadOnlyList<ProgramWorkoutOverview> Workouts { get; set; } = [];
     public int TotalExercises => Workouts.Sum(w => w.ExerciseCount);
     public int TotalSets => Workouts.Sum(w => w.TotalSets);
@@ -61,6 +63,7 @@ public interface ITrainingProgramRepository
     Task<int> AddProgramAsync(TrainingProgram program);
     Task UpdateProgramAsync(TrainingProgram program);
     Task DeleteProgramAsync(int id);
+    Task SetActiveProgramAsync(int programId);
 
     // Тренировки внутри программы
     Task<IReadOnlyList<ProgramWorkout>> GetWorkoutsAsync(int programId);

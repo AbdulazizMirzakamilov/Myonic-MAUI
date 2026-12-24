@@ -29,6 +29,7 @@ public class BackupDataRoot
     public List<BodyMeasurement> BodyMeasurements { get; set; } = [];
     public List<Goal> Goals { get; set; } = [];
     public UserProfile? UserProfile { get; set; }
+    public List<ProgramCycle> ProgramCycles { get; set; } = [];
 }
 
 public class BackupSummary

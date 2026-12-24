@@ -12,7 +12,9 @@ public static class Migrations
         new Migration(6, "Add body measurements and goals", AddBodyMeasurementsAndGoals.Statements),
         new Migration(7, "Add performance indexes", AddPerformanceIndexes.Statements),
         new Migration(8, "Add scheduled workout unique constraint", AddScheduledWorkoutUniqueConstraint.Statements),
-        new Migration(9, "Add user profile", AddUserProfile.Statements)
+        new Migration(9, "Add user profile", AddUserProfile.Statements),
+        new Migration(10, "Add program cycle", AddProgramCycle.Statements),
+        new Migration(11, "Add training program IsActive flag", AddTrainingProgramIsActive.Statements)
     ];
 
     public static int LatestVersion => All.Max(m => m.Version);

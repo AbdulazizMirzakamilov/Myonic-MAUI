@@ -20,10 +20,18 @@ public sealed class WorkoutScheduleRepository : IWorkoutScheduleRepository
         return await _database.ReadTransactionAsync(db =>
         {
             var dayOfWeek = targetDate.DayOfWeek;
+            var hasActive = HasActiveProgram(db);
+            var activeFilter = hasActive ? " AND p.IsActive = 1" : string.Empty;
 
             // Один запрос на ScheduledWorkout вместо трёх отдельных (Planned + MovedAway + Cancelled)
             var relatedEntries = db.Query<ScheduledWorkout>(
-                "SELECT * FROM ScheduledWorkout WHERE Date = ? OR OriginalDate = ?",
+                $"""
+                SELECT sw.* FROM ScheduledWorkout sw
+                INNER JOIN ProgramWorkout pw ON pw.Id = sw.ProgramWorkoutId
+                INNER JOIN TrainingProgram p ON p.Id = pw.ProgramId
+                WHERE (sw.Date = ? OR sw.OriginalDate = ?)
+                  AND p.IsArchived = 0{activeFilter}
+                """,
                 targetDate, targetDate);
 
             var scheduledMap = new Dictionary<int, ScheduledWorkout>();
@@ -52,12 +60,12 @@ public sealed class WorkoutScheduleRepository : IWorkoutScheduleRepository
                 }
             }
 
-            // Program workouts matching DefaultDayOfWeek (only from non-archived programs)
+            // Program workouts matching DefaultDayOfWeek (only from non-archived programs, and active if one is selected)
             var defaultDayWorkouts = db.Query<ProgramWorkout>(
-                """
+                $"""
                 SELECT pw.* FROM ProgramWorkout pw
                 INNER JOIN TrainingProgram p ON p.Id = pw.ProgramId
-                WHERE pw.DefaultDayOfWeek = ? AND p.IsArchived = 0
+                WHERE pw.DefaultDayOfWeek = ? AND p.IsArchived = 0{activeFilter}
                 """, (int)dayOfWeek);
 
             var matchedWorkoutIds = new HashSet<int>(scheduledMap.Keys);
@@ -128,12 +136,15 @@ public sealed class WorkoutScheduleRepository : IWorkoutScheduleRepository
 
         return await _database.ReadTransactionAsync(db =>
         {
+            var hasActive = HasActiveProgram(db);
+            var activeFilter = hasActive ? " AND p.IsActive = 1" : string.Empty;
+
             var defaultDaysRaw = db.ExecuteScalar<string>(
-                """
+                $"""
                 SELECT GROUP_CONCAT(DISTINCT pw.DefaultDayOfWeek)
                 FROM ProgramWorkout pw
                 INNER JOIN TrainingProgram p ON p.Id = pw.ProgramId
-                WHERE pw.DefaultDayOfWeek IS NOT NULL AND p.IsArchived = 0
+                WHERE pw.DefaultDayOfWeek IS NOT NULL AND p.IsArchived = 0{activeFilter}
                 """);
 
             var defaultDays = new HashSet<DayOfWeek>();
@@ -146,9 +157,16 @@ public sealed class WorkoutScheduleRepository : IWorkoutScheduleRepository
                 }
             }
 
-            var scheduled = db.Table<ScheduledWorkout>()
-                .Where(sw => sw.Date >= start && sw.Date <= end && sw.Status != ScheduledWorkoutStatus.Cancelled)
-                .ToList();
+            var scheduled = db.Query<ScheduledWorkout>(
+                $"""
+                SELECT sw.* FROM ScheduledWorkout sw
+                INNER JOIN ProgramWorkout pw ON pw.Id = sw.ProgramWorkoutId
+                INNER JOIN TrainingProgram p ON p.Id = pw.ProgramId
+                WHERE sw.Date >= ? AND sw.Date <= ?
+                  AND sw.Status != ?
+                  AND p.IsArchived = 0{activeFilter}
+                """,
+                start, end, (int)ScheduledWorkoutStatus.Cancelled);
 
             var scheduledDates = new HashSet<DateTime>(
                 scheduled.Select(s => DateTimeNormalization.NormalizeCalendarDate(s.Date)));
@@ -211,14 +229,15 @@ public sealed class WorkoutScheduleRepository : IWorkoutScheduleRepository
                 return (true, (IReadOnlySet<DateTime>)Array.Empty<DateTime>().ToHashSet());
             }
 
+            var activeFilter = HasActiveProgram(db) ? " AND p.IsActive = 1" : string.Empty;
             var dates = db.QueryScalars<DateTime>(
-                """
+                $"""
                 SELECT DISTINCT sw.Date FROM ScheduledWorkout sw
                 INNER JOIN ProgramWorkout pw ON pw.Id = sw.ProgramWorkoutId
                 INNER JOIN TrainingProgram p ON p.Id = pw.ProgramId
                 WHERE sw.Date >= ? AND sw.Date <= ?
                   AND sw.Status = ?
-                  AND p.IsArchived = 0
+                  AND p.IsArchived = 0{activeFilter}
                 """,
                 start, end, (int)ScheduledWorkoutStatus.Planned)
                 .Select(DateTimeNormalization.NormalizeCalendarDate)
@@ -241,14 +260,15 @@ public sealed class WorkoutScheduleRepository : IWorkoutScheduleRepository
                 conn.InsertAll(toInsert);
             }
 
+            var activeFilter = HasActiveProgram(conn) ? " AND p.IsActive = 1" : string.Empty;
             return (IReadOnlySet<DateTime>)conn.QueryScalars<DateTime>(
-                """
+                $"""
                 SELECT DISTINCT sw.Date FROM ScheduledWorkout sw
                 INNER JOIN ProgramWorkout pw ON pw.Id = sw.ProgramWorkoutId
                 INNER JOIN TrainingProgram p ON p.Id = pw.ProgramId
                 WHERE sw.Date >= ? AND sw.Date <= ?
                   AND sw.Status = ?
-                  AND p.IsArchived = 0
+                  AND p.IsArchived = 0{activeFilter}
                 """,
                 start, end, (int)ScheduledWorkoutStatus.Planned)
                 .Select(DateTimeNormalization.NormalizeCalendarDate)
@@ -408,13 +428,18 @@ public sealed class WorkoutScheduleRepository : IWorkoutScheduleRepository
         });
     }
 
+    private static bool HasActiveProgram(SQLiteConnection conn) =>
+        conn.ExecuteScalar<int>(
+            "SELECT EXISTS (SELECT 1 FROM TrainingProgram WHERE IsArchived = 0 AND IsActive = 1)") > 0;
+
     private static List<ScheduledWorkout> ComputeMissingSchedules(SQLiteConnection db, DateTime start, DateTime end)
     {
+        var activeFilter = HasActiveProgram(db) ? " AND p.IsActive = 1" : string.Empty;
         var defaultDayWorkouts = db.Query<ProgramWorkout>(
-            """
+            $"""
             SELECT pw.* FROM ProgramWorkout pw
             INNER JOIN TrainingProgram p ON p.Id = pw.ProgramId
-            WHERE pw.DefaultDayOfWeek IS NOT NULL AND p.IsArchived = 0
+            WHERE pw.DefaultDayOfWeek IS NOT NULL AND p.IsArchived = 0{activeFilter}
             """);
 
         if (defaultDayWorkouts.Count == 0)

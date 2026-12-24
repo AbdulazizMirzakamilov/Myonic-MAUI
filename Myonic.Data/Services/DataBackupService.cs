@@ -40,6 +40,11 @@ public sealed class DataBackupService : IDataBackupService
         "UserProfile"
     ];
 
+    private static readonly string[] V10RequiredTables =
+    [
+        "ProgramCycle"
+    ];
+
     private static readonly JsonSerializerOptions ExportJsonOptions = new()
     {
         WriteIndented = true,
@@ -75,6 +80,7 @@ public sealed class DataBackupService : IDataBackupService
             var measurements = conn.Table<BodyMeasurement>().ToList();
             var goals = conn.Table<Goal>().ToList();
             var userProfile = conn.Find<UserProfile?>(UserProfile.SingletonId);
+            var programCycles = conn.Table<ProgramCycle>().ToList();
 
             // Восстанавливаем явный DateTimeKind (UTC для меток времени и Unspecified для календарных дат)
             foreach (var s in schedules)
@@ -113,6 +119,10 @@ public sealed class DataBackupService : IDataBackupService
                 userProfile.BirthDate = DateTimeNormalization.NormalizeCalendarDate(userProfile.BirthDate);
                 userProfile.UpdatedAt = DateTimeNormalization.NormalizeStorageToUtc(userProfile.UpdatedAt);
             }
+            foreach (var pc in programCycles)
+            {
+                pc.UpdatedAt = DateTimeNormalization.NormalizeStorageToUtc(pc.UpdatedAt);
+            }
 
             return new BackupDataRoot
             {
@@ -140,7 +150,8 @@ public sealed class DataBackupService : IDataBackupService
                 PersonalRecords = prs,
                 BodyMeasurements = measurements,
                 Goals = goals,
-                UserProfile = userProfile
+                UserProfile = userProfile,
+                ProgramCycles = programCycles
             };
         });
 
@@ -260,6 +271,7 @@ public sealed class DataBackupService : IDataBackupService
                 conn.Execute("DELETE FROM WorkoutExercise");
                 conn.Execute("DELETE FROM WorkoutSession");
                 conn.Execute("DELETE FROM ScheduledWorkout");
+                conn.Execute("DELETE FROM ProgramCycle");
                 conn.Execute("DELETE FROM ProgramExercise");
                 conn.Execute("DELETE FROM ProgramWorkout");
                 conn.Execute("DELETE FROM TrainingProgram");
@@ -284,6 +296,7 @@ public sealed class DataBackupService : IDataBackupService
                 {
                     conn.InsertOrReplace(valid.UserProfile);
                 }
+                InsertOrReplaceList(conn, valid.ProgramCycles);
 
                 // 3. Verify referential integrity BEFORE committing the transaction
                 var fkViolations = conn.Query<FkCheckRow>("PRAGMA foreign_key_check");
@@ -351,7 +364,8 @@ public sealed class DataBackupService : IDataBackupService
             envelope.PersonalRecords != null ||
             envelope.BodyMeasurements != null ||
             envelope.Goals != null ||
-            envelope.UserProfile != null;
+            envelope.UserProfile != null ||
+            envelope.ProgramCycles != null;
 
         if (!hasAnySection)
         {
@@ -368,7 +382,8 @@ public sealed class DataBackupService : IDataBackupService
             HasInvalidOrDuplicateIds(envelope.SetEntries, se => se.Id) ||
             HasInvalidOrDuplicateIds(envelope.PersonalRecords, pr => pr.Id) ||
             HasInvalidOrDuplicateIds(envelope.BodyMeasurements, bm => bm.Id) ||
-            HasInvalidOrDuplicateIds(envelope.Goals, g => g.Id))
+            HasInvalidOrDuplicateIds(envelope.Goals, g => g.Id) ||
+            HasInvalidOrDuplicateIds(envelope.ProgramCycles, pc => pc.Id))
         {
             return "Резервная копия содержит дублирующиеся или некорректные идентификаторы записей.";
         }
@@ -503,6 +518,16 @@ public sealed class DataBackupService : IDataBackupService
             envelope.UserProfile.UpdatedAt = DateTimeNormalization.NormalizeInputToUtc(envelope.UserProfile.UpdatedAt);
         }
 
+        if (envelope.ProgramCycles != null)
+        {
+            foreach (var pc in envelope.ProgramCycles)
+            {
+                pc.CycleType ??= string.Empty;
+                pc.ConfigJson ??= string.Empty;
+                pc.UpdatedAt = DateTimeNormalization.NormalizeInputToUtc(pc.UpdatedAt);
+            }
+        }
+
         return null;
     }
 
@@ -627,6 +652,18 @@ public sealed class DataBackupService : IDataBackupService
                     }
                 }
 
+                if (userVersion >= 10)
+                {
+                    foreach (var v10Table in V10RequiredTables)
+                    {
+                        if (!tableNames.Contains(v10Table))
+                        {
+                            throw new InvalidDataException(
+                                $"Файл не соответствует схеме Myonic (отсутствует таблица {v10Table}).");
+                        }
+                    }
+                }
+
                 // Verify forward migration and referential integrity before touching the live DB
                 await verifyConn.ExecuteAsync("PRAGMA foreign_keys = ON");
                 await Migrator.MigrateAsync(verifyConn);
@@ -710,6 +747,7 @@ public sealed class DataBackupService : IDataBackupService
                 conn.Execute("DELETE FROM SetEntry");
                 conn.Execute("DELETE FROM WorkoutExercise");
                 conn.Execute("DELETE FROM WorkoutSession");
+                conn.Execute("DELETE FROM ProgramCycle");
                 conn.Execute("DELETE FROM ProgramExercise");
                 conn.Execute("DELETE FROM ProgramWorkout");
                 conn.Execute("DELETE FROM TrainingProgram");
@@ -774,6 +812,7 @@ public sealed class DataBackupService : IDataBackupService
         public List<BodyMeasurement>? BodyMeasurements { get; set; }
         public List<Goal>? Goals { get; set; }
         public UserProfile? UserProfile { get; set; }
+        public List<ProgramCycle>? ProgramCycles { get; set; }
     }
 
     private sealed class FkCheckRow

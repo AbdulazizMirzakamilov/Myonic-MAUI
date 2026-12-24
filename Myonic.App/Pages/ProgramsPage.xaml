@@ -79,6 +79,40 @@
                 </Grid>
             </Border>
 
+            <!-- Ready Program: Texas Method -->
+            <Border BackgroundColor="{DynamicResource KineticSurface}"
+                    Stroke="{DynamicResource KineticBorderBrush}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 14"
+                    Padding="16,13">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding OpenTexasMethodCommand}" />
+                </Border.GestureRecognizers>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" VerticalOptions="Center">
+                    <VerticalStackLayout VerticalOptions="Center" Spacing="2">
+                        <Label Text="Готовая программа: Техасский Метод"
+                               TextColor="{DynamicResource KineticText}"
+                               FontSize="15"
+                               FontAttributes="Bold" />
+                        <Label Text="12 недель + блок пикирования, авторасчёт по 5ПМ"
+                               TextColor="{DynamicResource KineticTextSecondary}"
+                               FontSize="12" />
+                    </VerticalStackLayout>
+                    <Border Grid.Column="1"
+                            BackgroundColor="{DynamicResource KineticWell}"
+                            Stroke="{DynamicResource KineticVoltBrush}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 8"
+                            Padding="10,5"
+                            VerticalOptions="Center">
+                        <Label Text="Открыть ›"
+                               TextColor="{DynamicResource KineticVolt}"
+                               FontSize="12"
+                               FontAttributes="Bold" />
+                    </Border>
+                </Grid>
+            </Border>
+
             <!-- Empty State (Single CTA) -->
             <VerticalStackLayout IsVisible="{Binding HasNoPrograms}" Spacing="16">
                 <Border BackgroundColor="{DynamicResource KineticSurface}"
@@ -121,36 +155,123 @@
                                     Padding="16">
                                 <VerticalStackLayout Spacing="14">
 
-                                    <!-- Program Card Header: Name, Stats & Direct Edit Button -->
-                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Start">
-                                        <VerticalStackLayout Spacing="3" VerticalOptions="Center">
-                                            <Label Text="{Binding Name}"
-                                                   TextColor="{DynamicResource KineticText}"
-                                                   FontSize="20"
-                                                   FontAttributes="Bold"
-                                                   LineBreakMode="WordWrap" />
-                                            <Label Text="{Binding StatsText}"
-                                                   TextColor="{DynamicResource KineticTextMuted}"
-                                                   FontSize="12" />
-                                        </VerticalStackLayout>
+                                    <!-- Compact Collapsible Program Header: Only Name (+ active/cycle pill) & Arrow when collapsed -->
+                                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8" VerticalOptions="Center" MinimumHeightRequest="34">
+                                        <Grid.GestureRecognizers>
+                                            <TapGestureRecognizer Tapped="OnProgramHeaderTapped" />
+                                        </Grid.GestureRecognizers>
 
-                                        <Button Grid.Column="1"
-                                                Text="Изменить"
-                                                Clicked="OnEditProgramClicked"
-                                                Style="{StaticResource SecondaryActionButton}"
-                                                HeightRequest="34"
-                                                Padding="12,0"
-                                                FontSize="12"
-                                                FontAttributes="Bold"
-                                                VerticalOptions="Start" />
+                                        <Label Text="{Binding Name}"
+                                               TextColor="{DynamicResource KineticText}"
+                                               FontSize="17"
+                                               FontAttributes="Bold"
+                                               LineBreakMode="TailTruncation"
+                                               VerticalOptions="Center" />
+
+                                        <Border Grid.Column="1"
+                                                IsVisible="{Binding IsActive}"
+                                                BackgroundColor="{DynamicResource KineticVoltBrush}"
+                                                StrokeShape="RoundRectangle 8"
+                                                Padding="7,3"
+                                                VerticalOptions="Center">
+                                            <Label Text="Основная"
+                                                   TextColor="{DynamicResource KineticVoltText}"
+                                                   FontSize="10"
+                                                   FontAttributes="Bold" />
+                                        </Border>
+
+                                        <Border Grid.Column="2"
+                                                IsVisible="{Binding IsCyclic}"
+                                                BackgroundColor="{DynamicResource KineticWell}"
+                                                Stroke="{DynamicResource KineticVoltBrush}"
+                                                StrokeThickness="1"
+                                                StrokeShape="RoundRectangle 8"
+                                                Padding="8,3"
+                                                VerticalOptions="Center">
+                                            <Label Text="{Binding CycleBadgeText}"
+                                                   TextColor="{DynamicResource KineticVolt}"
+                                                   FontSize="11"
+                                                   FontAttributes="Bold" />
+                                        </Border>
+
+                                        <Label Grid.Column="3"
+                                               Text="{Binding ExpandGlyph}"
+                                               TextColor="{DynamicResource KineticVolt}"
+                                               FontSize="20"
+                                               FontAttributes="Bold"
+                                               WidthRequest="24"
+                                               HorizontalTextAlignment="Center"
+                                               VerticalOptions="Center" />
                                     </Grid>
 
-                                    <!-- Description -->
-                                    <Label Text="{Binding Description}"
-                                           IsVisible="{Binding HasDescription}"
-                                           TextColor="{DynamicResource KineticTextSecondary}"
-                                           FontSize="13"
-                                           LineBreakMode="WordWrap" />
+                                    <!-- Expandable Program Body (Hidden by default) -->
+                                    <VerticalStackLayout IsVisible="{Binding IsExpanded}" Spacing="14">
+
+                                        <!-- Primary Program Toggle (shows when another program is active or none set) -->
+                                        <Button Text="Сделать основной для расписания"
+                                                IsVisible="{Binding IsNotActive}"
+                                                Clicked="OnSetActiveProgramClicked"
+                                                Style="{StaticResource SecondaryActionButton}"
+                                                HeightRequest="36"
+                                                FontSize="12"
+                                                FontAttributes="Bold" />
+
+                                        <!-- Cycle Controls Bar: Dropdown Week Picker + Settings -->
+                                        <Border IsVisible="{Binding IsCyclic}"
+                                                BackgroundColor="{DynamicResource KineticWell}"
+                                                Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                                StrokeThickness="1"
+                                                StrokeShape="RoundRectangle 12"
+                                                Padding="10,8">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
+                                                <Border BackgroundColor="{DynamicResource KineticSurface}"
+                                                        Stroke="{DynamicResource KineticVoltBrush}"
+                                                        StrokeThickness="1"
+                                                        StrokeShape="RoundRectangle 10"
+                                                        Padding="10,0">
+                                                    <Picker ItemsSource="{Binding CycleWeekLabels}"
+                                                            SelectedIndex="{Binding SelectedCycleWeekIndex, Mode=TwoWay}"
+                                                            SelectedIndexChanged="OnCycleWeekSelectedIndexChanged"
+                                                            TextColor="{DynamicResource KineticVolt}"
+                                                            FontAttributes="Bold"
+                                                            BackgroundColor="Transparent" />
+                                                </Border>
+                                                <Button Grid.Column="1"
+                                                        Text="Параметры"
+                                                        Clicked="OnCyclePlanClicked"
+                                                        Style="{StaticResource SecondaryActionButton}"
+                                                        HeightRequest="38"
+                                                        Padding="12,0"
+                                                        FontSize="12"
+                                                        FontAttributes="Bold"
+                                                        VerticalOptions="Center" />
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- Stats & Edit Action -->
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
+                                            <Label Text="{Binding StatsText}"
+                                                   TextColor="{DynamicResource KineticTextMuted}"
+                                                   FontSize="12"
+                                                   VerticalOptions="Center" />
+
+                                            <Button Grid.Column="1"
+                                                    Text="Изменить"
+                                                    Clicked="OnEditProgramClicked"
+                                                    Style="{StaticResource SecondaryActionButton}"
+                                                    HeightRequest="34"
+                                                    Padding="12,0"
+                                                    FontSize="12"
+                                                    FontAttributes="Bold"
+                                                    VerticalOptions="Center" />
+                                        </Grid>
+
+                                        <!-- Description -->
+                                        <Label Text="{Binding Description}"
+                                               IsVisible="{Binding HasDescription}"
+                                               TextColor="{DynamicResource KineticTextSecondary}"
+                                               FontSize="13"
+                                               LineBreakMode="WordWrap" />
 
                                     <!-- Weekly Schedule Strip (Visible when program has workout days) -->
                                     <VerticalStackLayout Spacing="8" IsVisible="{Binding HasWorkouts}">
@@ -420,6 +541,8 @@
                                             HeightRequest="40"
                                             FontSize="13"
                                             FontAttributes="Bold" />
+
+                                    </VerticalStackLayout>
 
                                 </VerticalStackLayout>
                             </Border>

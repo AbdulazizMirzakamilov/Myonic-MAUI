@@ -179,7 +179,7 @@ public class ConcurrencyAndIntegrityTests : IAsyncLifetime
                 }
                 conn.Execute("PRAGMA user_version = 7");
 
-                conn.Insert(new TrainingProgram { Id = 1, Name = "Legacy" });
+                conn.Execute("INSERT INTO TrainingProgram (Id, Name, IsArchived) VALUES (1, 'Legacy', 0)");
                 conn.Insert(new ProgramWorkout { Id = 1, ProgramId = 1, Name = "Leg Day", Order = 1, DefaultDayOfWeek = DayOfWeek.Tuesday });
 
                 var targetDate = new DateTime(2026, 5, 5);

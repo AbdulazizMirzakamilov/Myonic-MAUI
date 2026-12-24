@@ -11,7 +11,7 @@ public sealed class MyonicDatabase : IAsyncDisposable
         typeof(Exercise), typeof(TrainingProgram), typeof(ProgramWorkout),
         typeof(ProgramExercise), typeof(ScheduledWorkout), typeof(WorkoutSession),
         typeof(WorkoutExercise), typeof(SetEntry), typeof(PersonalRecord),
-        typeof(BodyMeasurement), typeof(Goal), typeof(UserProfile)
+        typeof(BodyMeasurement), typeof(Goal), typeof(UserProfile), typeof(ProgramCycle)
     ];
 
     private readonly string _path;

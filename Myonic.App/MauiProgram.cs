@@ -50,6 +50,10 @@ namespace Myonic
             builder.Services.AddTransient<PersonalRecordsPage>();
 
             // Training Programs & Workouts
+            builder.Services.AddSingleton<IProgramCycleRepository, ProgramCycleRepository>();
+            builder.Services.AddSingleton<Myonic.Core.Services.ITexasMethodProgramBuilder, TexasMethodProgramBuilder>();
+            builder.Services.AddTransient<TexasMethodViewModel>();
+            builder.Services.AddTransient<TexasMethodPage>();
             builder.Services.AddSingleton<ITrainingProgramRepository, TrainingProgramRepository>();
             builder.Services.AddTransient<ProgramsViewModel>();
             builder.Services.AddTransient<ProgramEditViewModel>();

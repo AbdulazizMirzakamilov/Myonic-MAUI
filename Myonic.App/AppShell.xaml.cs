@@ -70,6 +70,7 @@ namespace Myonic
             Routing.RegisterRoute(nameof(Pages.GoalEditPage), typeof(Pages.GoalEditPage));
             Routing.RegisterRoute(nameof(Pages.OneRepMaxPage), typeof(Pages.OneRepMaxPage));
             Routing.RegisterRoute(nameof(Pages.ProfileEditPage), typeof(Pages.ProfileEditPage));
+            Routing.RegisterRoute(nameof(Pages.TexasMethodPage), typeof(Pages.TexasMethodPage));
 
             if (DeviceInfo.Idiom != DeviceIdiom.Phone)
             {
@@ -246,7 +247,7 @@ namespace Myonic
             {
                 progress = true;
             }
-            else if (loc.Contains("activeworkout") || loc.Contains("exercise") || loc.Contains("program") || loc.Contains("workoutedit"))
+            else if (loc.Contains("activeworkout") || loc.Contains("exercise") || loc.Contains("program") || loc.Contains("workoutedit") || loc.Contains("texasmethod"))
             {
                 programs = true;
             }
