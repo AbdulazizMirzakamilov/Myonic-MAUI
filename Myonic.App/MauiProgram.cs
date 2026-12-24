@@ -99,10 +99,13 @@ namespace Myonic
             builder.Services.AddTransient<GoalEditPage>();
 
             // Profile
+            builder.Services.AddSingleton<IUserProfileRepository, UserProfileRepository>();
             builder.Services.AddTransient<ProgressViewModel>();
             builder.Services.AddTransient<ProgressPage>();
             builder.Services.AddTransient<ProfileViewModel>();
             builder.Services.AddTransient<ProfilePage>();
+            builder.Services.AddTransient<ProfileEditViewModel>();
+            builder.Services.AddTransient<ProfileEditPage>();
 
             // Theme Service, Haptics & Settings
             builder.Services.AddSingleton<Myonic.Services.IThemeService, Myonic.Services.ThemeService>();

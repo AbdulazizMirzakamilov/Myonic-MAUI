@@ -139,13 +139,15 @@
                             HorizontalOptions="Center"
                             VerticalOptions="Center"
                             InputTransparent="True">
-                        <Label Text="M" FontSize="13" FontAttributes="Bold" TextColor="{DynamicResource KineticVolt}" HorizontalOptions="Center" VerticalOptions="Center" InputTransparent="True" />
+                        <Label x:Name="FooterAvatarLabel" Text="M" FontSize="13" FontAttributes="Bold" TextColor="{DynamicResource KineticVolt}" HorizontalOptions="Center" VerticalOptions="Center" InputTransparent="True" />
                     </Border>
                     <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="1" InputTransparent="True">
-                        <Label Text="Myonic Athlete"
+                        <Label x:Name="FooterNameLabel"
+                               Text="Атлет Myonic"
                                TextColor="{DynamicResource KineticText}"
                                FontSize="13"
                                FontAttributes="Bold"
+                               LineBreakMode="TailTruncation"
                                InputTransparent="True" />
                         <Label Text="Локальный профиль"
                                TextColor="{DynamicResource KineticTextMuted}"

@@ -27,4 +27,5 @@ public static class RussianPluralHelper
     public static string Days(int count) => Format(count, "день", "дня", "дней");
     public static string Measurements(int count) => Format(count, "замер", "замера", "замеров");
     public static string ActiveGoals(int count) => Format(count, "активная цель", "активные цели", "активных целей");
+    public static string Years(int count) => Format(count, "год", "года", "лет");
 }

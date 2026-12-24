@@ -1,7 +1,11 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.Maui.Controls;
+using Myonic.Core.Async;
+using Myonic.Core.Repositories;
+using Myonic.Services;
 
 namespace Myonic
 {
@@ -14,6 +18,7 @@ namespace Myonic
         private Border? _hoveredBorder;
         private Border? _pressedBorder;
         private readonly Myonic.Services.IThemeService? _themeService;
+        private readonly IUserProfileRepository? _userProfileRepo;
         private readonly Action<bool>? _themeChangedHandler;
 
         public bool IsScheduleActive
@@ -64,6 +69,7 @@ namespace Myonic
             Routing.RegisterRoute(nameof(Pages.GoalsPage), typeof(Pages.GoalsPage));
             Routing.RegisterRoute(nameof(Pages.GoalEditPage), typeof(Pages.GoalEditPage));
             Routing.RegisterRoute(nameof(Pages.OneRepMaxPage), typeof(Pages.OneRepMaxPage));
+            Routing.RegisterRoute(nameof(Pages.ProfileEditPage), typeof(Pages.ProfileEditPage));
 
             if (DeviceInfo.Idiom != DeviceIdiom.Phone)
             {
@@ -71,6 +77,7 @@ namespace Myonic
             }
 
             _themeService = IPlatformApplication.Current?.Services.GetService<Myonic.Services.IThemeService>();
+            _userProfileRepo = IPlatformApplication.Current?.Services.GetService<IUserProfileRepository>();
             if (_themeService != null)
             {
                 _themeChangedHandler = _ => MainThread.BeginInvokeOnMainThread(NotifyThemeChanged);
@@ -81,6 +88,7 @@ namespace Myonic
             Unloaded += OnShellUnloaded;
 
             UpdateAllSidebarItemStates();
+            RefreshFooterProfileAsync().SafeFireAndForget(context: "AppShell.Startup");
         }
 
         private void OnShellLoaded(object? sender, EventArgs e)
@@ -91,6 +99,16 @@ namespace Myonic
                 _themeService.ThemeChanged += _themeChangedHandler;
                 NotifyThemeChanged();
             }
+
+            WeakReferenceMessenger.Default.Unregister<DataChangedMessage>(this);
+            WeakReferenceMessenger.Default.Register<DataChangedMessage>(this, (_, msg) =>
+            {
+                if ((msg.Value & DataChangeKind.Profile) != 0)
+                {
+                    RefreshFooterProfileAsync().SafeFireAndForget(context: "AppShell.ProfileChanged");
+                }
+            });
+            RefreshFooterProfileAsync().SafeFireAndForget(context: "AppShell.Loaded");
         }
 
         private void OnShellUnloaded(object? sender, EventArgs e)
@@ -98,6 +116,27 @@ namespace Myonic
             if (_themeService != null && _themeChangedHandler != null)
             {
                 _themeService.ThemeChanged -= _themeChangedHandler;
+            }
+            WeakReferenceMessenger.Default.Unregister<DataChangedMessage>(this);
+        }
+
+        private async Task RefreshFooterProfileAsync()
+        {
+            if (_userProfileRepo == null) return;
+            try
+            {
+                var profile = await _userProfileRepo.GetAsync();
+                var displayName = profile.GetDisplayName();
+                var initial = profile.GetInitial();
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    if (FooterNameLabel != null) FooterNameLabel.Text = displayName;
+                    if (FooterAvatarLabel != null) FooterAvatarLabel.Text = initial;
+                });
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[AppShell] RefreshFooterProfileAsync error: {ex}");
             }
         }
 

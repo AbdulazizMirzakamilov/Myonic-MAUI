@@ -9,7 +9,8 @@ public enum DataChangeKind
     Workouts = 1,
     Programs = 2,
     Schedule = 4,
-    All = Workouts | Programs | Schedule
+    Profile = 8,
+    All = Workouts | Programs | Schedule | Profile
 }
 
 public sealed class DataChangedMessage(DataChangeKind value) : ValueChangedMessage<DataChangeKind>(value);

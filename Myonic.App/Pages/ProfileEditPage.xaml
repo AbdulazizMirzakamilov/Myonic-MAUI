@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Myonic.ViewModels"
+             xmlns:views="clr-namespace:Myonic.Views"
+             x:Class="Myonic.Pages.ProfileEditPage"
+             x:DataType="vm:ProfileEditViewModel"
+             Title="Профиль атлета"
+             BackgroundColor="{DynamicResource KineticCanvas}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="{OnIdiom Phone='16,14,16,40', Desktop='28,20,28,40'}"
+                             Spacing="16">
+
+            <views:LoadErrorBannerView HasError="{Binding HasLoadError}"
+                                       ErrorMessage="{Binding LoadErrorMessage}"
+                                       RetryCommand="{Binding LoadCommand}" />
+
+            <!-- Main Profile Card -->
+            <Border BackgroundColor="{DynamicResource KineticSurface}"
+                    Stroke="{DynamicResource KineticBorderBrush}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 16"
+                    Padding="16">
+                <VerticalStackLayout Spacing="14">
+                    <Label Text="ОСНОВНЫЕ ДАННЫЕ"
+                           TextColor="{DynamicResource KineticTextMuted}"
+                           FontSize="11"
+                           FontAttributes="Bold" />
+
+                    <!-- Name -->
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Имя"
+                               TextColor="{DynamicResource KineticTextSecondary}"
+                               FontSize="12" />
+                        <Border BackgroundColor="{DynamicResource KineticWell}"
+                                Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                StrokeThickness="1"
+                                StrokeShape="RoundRectangle 10"
+                                Padding="12,0">
+                            <Entry Text="{Binding Name}"
+                                   Placeholder="Например, Александр"
+                                   PlaceholderColor="{DynamicResource KineticTextMuted}"
+                                   TextColor="{DynamicResource KineticText}"
+                                   FontSize="15"
+                                   MaxLength="100"
+                                   BackgroundColor="Transparent" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <!-- Birth Date Toggle + Picker -->
+                    <VerticalStackLayout Spacing="8">
+                        <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                            <Label Text="Указать дату рождения"
+                                   TextColor="{DynamicResource KineticTextSecondary}"
+                                   FontSize="13"
+                                   VerticalOptions="Center" />
+                            <Switch Grid.Column="1"
+                                    IsToggled="{Binding HasBirthDate}"
+                                    OnColor="{DynamicResource KineticVolt}"
+                                    ThumbColor="{DynamicResource KineticText}" />
+                        </Grid>
+
+                        <Border IsVisible="{Binding HasBirthDate}"
+                                BackgroundColor="{DynamicResource KineticWell}"
+                                Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                StrokeThickness="1"
+                                StrokeShape="RoundRectangle 10"
+                                Padding="10,2">
+                            <DatePicker Date="{Binding BirthDate}"
+                                        MinimumDate="{Binding MinBirthDate}"
+                                        MaximumDate="{Binding MaxBirthDate}"
+                                        TextColor="{DynamicResource KineticText}"
+                                        BackgroundColor="Transparent" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <!-- Height -->
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Рост, см"
+                               TextColor="{DynamicResource KineticTextSecondary}"
+                               FontSize="12" />
+                        <Border BackgroundColor="{DynamicResource KineticWell}"
+                                Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                StrokeThickness="1"
+                                StrokeShape="RoundRectangle 10"
+                                Padding="12,0">
+                            <Entry Text="{Binding HeightText}"
+                                   Placeholder="Например, 180"
+                                   PlaceholderColor="{DynamicResource KineticTextMuted}"
+                                   TextColor="{DynamicResource KineticText}"
+                                   FontSize="15"
+                                   Keyboard="Numeric"
+                                   BackgroundColor="Transparent" />
+                        </Border>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Current Weight Card (backed by BodyMeasurement history) -->
+            <Border BackgroundColor="{DynamicResource KineticSurface}"
+                    Stroke="{DynamicResource KineticBorderBrush}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 16"
+                    Padding="16">
+                <VerticalStackLayout Spacing="12">
+                    <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                        <Label Text="ТЕКУЩИЙ ВЕС"
+                               TextColor="{DynamicResource KineticTextMuted}"
+                               FontSize="11"
+                               FontAttributes="Bold"
+                               VerticalOptions="Center" />
+                        <Label Grid.Column="1"
+                               Text="История ›"
+                               TextColor="{DynamicResource KineticVolt}"
+                               FontSize="12"
+                               FontAttributes="Bold"
+                               VerticalOptions="Center">
+                            <Label.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding OpenWeightHistoryCommand}" />
+                            </Label.GestureRecognizers>
+                        </Label>
+                    </Grid>
+
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Вес, кг"
+                               TextColor="{DynamicResource KineticTextSecondary}"
+                               FontSize="12" />
+                        <Border BackgroundColor="{DynamicResource KineticWell}"
+                                Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                                StrokeThickness="1"
+                                StrokeShape="RoundRectangle 10"
+                                Padding="12,0">
+                            <Entry Text="{Binding CurrentWeightText}"
+                                   Placeholder="Например, 78.4"
+                                   PlaceholderColor="{DynamicResource KineticTextMuted}"
+                                   TextColor="{DynamicResource KineticText}"
+                                   FontSize="15"
+                                   Keyboard="Numeric"
+                                   BackgroundColor="Transparent" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <Label Text="{Binding WeightHistoryHint}"
+                           TextColor="{DynamicResource KineticTextMuted}"
+                           FontSize="12"
+                           LineBreakMode="WordWrap" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Save Button -->
+            <Button Text="Сохранить профиль"
+                    Command="{Binding SaveCommand}"
+                    Style="{StaticResource VoltButton}"
+                    HeightRequest="50"
+                    FontSize="16"
+                    FontAttributes="Bold" />
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

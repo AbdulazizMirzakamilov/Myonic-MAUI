@@ -18,6 +18,7 @@ public partial class ProfileViewModel : ObservableObject, IHasActiveWorkoutTrack
     private readonly ITrainingProgramRepository _programRepo;
     private readonly IBodyMeasurementRepository? _bodyMeasurementRepo;
     private readonly IGoalRepository? _goalRepo;
+    private readonly IUserProfileRepository? _userProfileRepo;
     private readonly AsyncExecutionGate _navigationGate = new();
 
     public IActiveWorkoutTracker ActiveWorkoutTracker { get; }
@@ -28,15 +29,26 @@ public partial class ProfileViewModel : ObservableObject, IHasActiveWorkoutTrack
         ITrainingProgramRepository programRepo,
         IBodyMeasurementRepository? bodyMeasurementRepo = null,
         IGoalRepository? goalRepo = null,
-        Myonic.Services.IActiveWorkoutTracker? activeWorkoutTracker = null)
+        Myonic.Services.IActiveWorkoutTracker? activeWorkoutTracker = null,
+        IUserProfileRepository? userProfileRepo = null)
     {
         _sessionRepo = sessionRepo;
         _prRepo = prRepo;
         _programRepo = programRepo;
         _bodyMeasurementRepo = bodyMeasurementRepo;
         _goalRepo = goalRepo;
+        _userProfileRepo = userProfileRepo;
         ActiveWorkoutTracker = activeWorkoutTracker ?? new Myonic.Services.ActiveWorkoutTracker(sessionRepo);
     }
+
+    [ObservableProperty]
+    private string _displayName = UserProfile.DefaultDisplayName;
+
+    [ObservableProperty]
+    private string _avatarInitial = "M";
+
+    [ObservableProperty]
+    private string _profileMetaText = "Локальный профиль • Нажмите, чтобы заполнить";
 
     [ObservableProperty]
     private int _completedWorkoutsCount;
@@ -108,6 +120,7 @@ public partial class ProfileViewModel : ObservableObject, IHasActiveWorkoutTrack
             var latestMeasurementTask = _bodyMeasurementRepo?.GetLatestAsync() ?? Task.FromResult<BodyMeasurement?>(null);
             var trendStatsTask = _bodyMeasurementRepo?.GetWeightTrendStatsAsync(30) ?? Task.FromResult(new WeightTrendStats(0, 0, 0, 0, 0, 0));
             var allGoalsTask = _goalRepo?.GetAllGoalsAsync() ?? Task.FromResult<IReadOnlyList<Goal>>([]);
+            var userProfileTask = _userProfileRepo?.GetAsync() ?? Task.FromResult(new UserProfile());
 
             await Task.WhenAll(
                 completedCountTask,
@@ -115,15 +128,39 @@ public partial class ProfileViewModel : ObservableObject, IHasActiveWorkoutTrack
                 programsCountTask,
                 latestMeasurementTask,
                 trendStatsTask,
-                allGoalsTask);
+                allGoalsTask,
+                userProfileTask);
 
             CompletedWorkoutsCount = await completedCountTask;
             PersonalRecordsCount = await prsCountTask;
             ProgramsCount = await programsCountTask;
 
+            var userProfile = await userProfileTask;
+            var latestMeasurement = await latestMeasurementTask;
+            DisplayName = userProfile.GetDisplayName();
+            AvatarInitial = userProfile.GetInitial();
+
+            var metaParts = new List<string>();
+            var age = userProfile.GetAge();
+            if (age.HasValue)
+            {
+                metaParts.Add(RussianPluralHelper.Years(age.Value));
+            }
+            if (userProfile.HeightCm.HasValue && userProfile.HeightCm.Value > 0)
+            {
+                metaParts.Add($"{userProfile.HeightCm.Value:0.#} см");
+            }
+            if (latestMeasurement != null && latestMeasurement.WeightKg > 0)
+            {
+                metaParts.Add($"{latestMeasurement.WeightKg:0.#} кг");
+            }
+            ProfileMetaText = metaParts.Count > 0
+                ? string.Join(" • ", metaParts)
+                : "Локальный профиль • Нажмите, чтобы заполнить";
+
             if (_bodyMeasurementRepo != null)
             {
-                var latest = await latestMeasurementTask;
+                var latest = latestMeasurement;
                 if (latest != null && latest.WeightKg > 0)
                 {
                     HasWeightData = true;
@@ -183,6 +220,9 @@ public partial class ProfileViewModel : ObservableObject, IHasActiveWorkoutTrack
             IsLoading = false;
         }
     }
+
+    [RelayCommand]
+    public Task OpenEditProfileAsync() => ShellUiHelper.SafeGoToAsync(nameof(ProfileEditPage), gate: _navigationGate);
 
     [RelayCommand]
     public Task OpenGoalsAsync() => ShellUiHelper.SafeGoToAsync(nameof(GoalsPage), gate: _navigationGate);

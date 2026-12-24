@@ -38,7 +38,10 @@
                     StrokeThickness="1"
                     StrokeShape="RoundRectangle 16"
                     Padding="16">
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" VerticalOptions="Center">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding OpenEditProfileCommand}" />
+                </Border.GestureRecognizers>
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14" VerticalOptions="Center">
                     <!-- Avatar Badge -->
                     <Border BackgroundColor="{DynamicResource KineticWell}"
                             Stroke="{DynamicResource KineticVoltBrush}"
@@ -48,7 +51,7 @@
                             HeightRequest="52"
                             HorizontalOptions="Center"
                             VerticalOptions="Center">
-                        <Label Text="M"
+                        <Label Text="{Binding AvatarInitial}"
                                TextColor="{DynamicResource KineticVolt}"
                                FontSize="22"
                                FontAttributes="Bold"
@@ -57,14 +60,29 @@
                     </Border>
 
                     <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="2">
-                        <Label Text="Атлет Myonic"
+                        <Label Text="{Binding DisplayName}"
                                TextColor="{DynamicResource KineticText}"
                                FontSize="19"
-                               FontAttributes="Bold" />
-                        <Label Text="Локальный профиль • Силовые тренировки"
+                               FontAttributes="Bold"
+                               LineBreakMode="TailTruncation" />
+                        <Label Text="{Binding ProfileMetaText}"
                                TextColor="{DynamicResource KineticTextMuted}"
-                               FontSize="12" />
+                               FontSize="12"
+                               LineBreakMode="WordWrap" />
                     </VerticalStackLayout>
+
+                    <Border Grid.Column="2"
+                            BackgroundColor="{DynamicResource KineticWell}"
+                            Stroke="{DynamicResource KineticBorderSubtleBrush}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 8"
+                            Padding="10,5"
+                            VerticalOptions="Center">
+                        <Label Text="Изменить ›"
+                               TextColor="{DynamicResource KineticVolt}"
+                               FontSize="12"
+                               FontAttributes="Bold" />
+                    </Border>
                 </Grid>
             </Border>
 
