@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Myonic.ViewModels"
+             x:Class="Myonic.Pages.WelcomePage"
+             x:DataType="vm:WelcomeViewModel"
+             Title="Добро пожаловать"
+             NavigationPage.HasNavigationBar="False"
+             BackgroundColor="{DynamicResource KineticCanvas}">
+
+    <ScrollView VerticalOptions="Fill">
+        <Grid VerticalOptions="Center"
+              HorizontalOptions="Fill"
+              Padding="{OnIdiom Phone='20,32', Desktop='32,48'}">
+
+            <Border BackgroundColor="{DynamicResource KineticSurface}"
+                    Stroke="{DynamicResource KineticBorderBrush}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 20"
+                    Padding="{OnIdiom Phone='22,28', Desktop='32,36'}"
+                    MaximumWidthRequest="440"
+                    HorizontalOptions="Fill">
+                <VerticalStackLayout Spacing="20">
+
+                    <!-- Brand Icon -->
+                    <Image Source="myonic_icon.png"
+                           WidthRequest="64"
+                           HeightRequest="64"
+                           Aspect="AspectFit"
+                           HorizontalOptions="Center" />
+
+                    <!-- Heading -->
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="Добро пожаловать в Myonic"
+                               TextColor="{DynamicResource KineticText}"
+                               FontSize="22"
+                               FontAttributes="Bold"
+                               HorizontalTextAlignment="Center"
+                               LineBreakMode="WordWrap" />
+                        <Label Text="Локальный дневник тренировок и прогресса. Как к вам обращаться?"
+                               TextColor="{DynamicResource KineticTextSecondary}"
+                               FontSize="13"
+                               HorizontalTextAlignment="Center"
+                               LineBreakMode="WordWrap" />
+                    </VerticalStackLayout>
+
+                    <!-- Name Input -->
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="ВАШЕ ИМЯ"
+                               TextColor="{DynamicResource KineticTextMuted}"
+                               FontSize="11"
+                               FontAttributes="Bold" />
+                        <Border BackgroundColor="{DynamicResource KineticWell}"
+                                Stroke="{DynamicResource KineticBorderBrush}"
+                                StrokeThickness="1"
+                                StrokeShape="RoundRectangle 12"
+                                Padding="14,2">
+                            <Entry x:Name="NameEntry"
+                                   Text="{Binding Name}"
+                                   Placeholder="Например, Александр"
+                                   PlaceholderColor="{DynamicResource KineticTextMuted}"
+                                   TextColor="{DynamicResource KineticText}"
+                                   FontSize="16"
+                                   MaxLength="100"
+                                   ReturnType="Done"
+                                   ReturnCommand="{Binding ContinueCommand}"
+                                   HeightRequest="44"
+                                   BackgroundColor="Transparent" />
+                        </Border>
+
+                        <Label Text="{Binding ErrorMessage}"
+                               IsVisible="{Binding HasError}"
+                               TextColor="{DynamicResource KineticCrimson}"
+                               FontSize="12"
+                               LineBreakMode="WordWrap" />
+                    </VerticalStackLayout>
+
+                    <!-- Primary Action -->
+                    <Button Text="Продолжить"
+                            Command="{Binding ContinueCommand}"
+                            IsEnabled="{Binding IsNotSaving}"
+                            Style="{StaticResource VoltButton}"
+                            HeightRequest="50"
+                            FontSize="16"
+                            FontAttributes="Bold" />
+
+                    <!-- Subtle Footnote -->
+                    <Label Text="Дату рождения, рост и вес можно при желании указать позже в разделе «Профиль»."
+                           TextColor="{DynamicResource KineticTextMuted}"
+                           FontSize="11"
+                           HorizontalTextAlignment="Center"
+                           LineBreakMode="WordWrap" />
+
+                </VerticalStackLayout>
+            </Border>
+
+        </Grid>
+    </ScrollView>
+</ContentPage>

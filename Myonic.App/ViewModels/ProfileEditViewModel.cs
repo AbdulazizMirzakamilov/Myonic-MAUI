@@ -193,6 +193,11 @@ public partial class ProfileEditViewModel : ObservableObject
                     });
                 }
 
+                if (!string.IsNullOrWhiteSpace(trimmedName))
+                {
+                    WelcomeViewModel.MarkCompleted();
+                }
+
                 WeakReferenceMessenger.Default.Send(new DataChangedMessage(DataChangeKind.Profile));
                 await ShellUiHelper.SafeGoToAsync("..", gate: _navigationGate);
             }

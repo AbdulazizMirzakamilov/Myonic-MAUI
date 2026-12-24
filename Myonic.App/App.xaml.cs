@@ -1,7 +1,10 @@
 using CommunityToolkit.Mvvm.Messaging;
 using Myonic.Core.Async;
+using Myonic.Core.Repositories;
 using Myonic.Core.Services;
+using Myonic.Pages;
 using Myonic.Services;
+using Myonic.ViewModels;
 
 namespace Myonic
 {
@@ -10,17 +13,20 @@ namespace Myonic
         private readonly IThemeService _themeService;
         private readonly INotificationService _notificationService;
         private readonly IActiveWorkoutTracker _activeWorkoutTracker;
+        private readonly IUserProfileRepository _userProfileRepository;
 
         public App(
             IThemeService themeService,
             INotificationService notificationService,
-            IActiveWorkoutTracker activeWorkoutTracker)
+            IActiveWorkoutTracker activeWorkoutTracker,
+            IUserProfileRepository userProfileRepository)
         {
             InitializeComponent();
             _themeService = themeService;
             _themeService.Initialize();
             _notificationService = notificationService;
             _activeWorkoutTracker = activeWorkoutTracker;
+            _userProfileRepository = userProfileRepository;
 
             TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
@@ -30,7 +36,25 @@ namespace Myonic
 
         protected override Window CreateWindow(IActivationState? activationState)
         {
-            var window = new Window(new AppShell());
+            Window window = null!;
+            Page initialPage;
+            if (WelcomeViewModel.IsCompleted())
+            {
+                initialPage = new AppShell();
+            }
+            else
+            {
+                var welcomeVm = new WelcomeViewModel(_userProfileRepository);
+                initialPage = new WelcomePage(welcomeVm, () =>
+                {
+                    if (window != null)
+                    {
+                        window.Page = new AppShell();
+                    }
+                });
+            }
+
+            window = new Window(initialPage);
 
             void OnWindowResumed(object? s, EventArgs e)
             {

@@ -110,6 +110,7 @@ namespace Myonic
             builder.Services.AddTransient<ProfilePage>();
             builder.Services.AddTransient<ProfileEditViewModel>();
             builder.Services.AddTransient<ProfileEditPage>();
+            builder.Services.AddTransient<WelcomeViewModel>();
 
             // Theme Service, Haptics & Settings
             builder.Services.AddSingleton<Myonic.Services.IThemeService, Myonic.Services.ThemeService>();
